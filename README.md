@@ -33,7 +33,7 @@ This repository contains **only app code**. All workout logs and personal bodywe
 ## Local Development
 
 ```bash
-python3 -m http.server 8080
+./serve.sh        # or ./serve.sh 3000
 ```
 
-Then open `http://localhost:8080`.
+Then open `http://localhost:8080` (or the port you passed).
