@@ -1,0 +1,720 @@
+export const DEFAULT_STATE = {
+  settings: {
+    window: 'W1', // 'W1' = Oct-Mar Strength, 'W2' = Apr-Sep Outdoor 10K Maintenance
+    nextLower: 'A', // 'A' = Squat, 'B' = Deadlift
+    unit: 'kg',
+    targetBw: 80
+  },
+  lifts: {
+    squat: {
+      label: 'Squat',
+      weight: 80,
+      sets: 3,
+      reps: 5,
+      minReps: 5,
+      maxReps: 8,
+      step: 2.5,
+      restSec: 180,
+      failStreak: 0,
+      postDeloadRetry: false,
+      block: 'normal'
+    },
+    bench: {
+      label: 'Bench',
+      weight: 60,
+      sets: 3,
+      reps: 5,
+      minReps: 5,
+      maxReps: 8,
+      step: 2.5,
+      restSec: 120,
+      failStreak: 0,
+      postDeloadRetry: false,
+      block: 'normal'
+    },
+    ohp: {
+      label: 'OHP',
+      weight: 35,
+      sets: 3,
+      reps: 6,
+      minReps: 6,
+      maxReps: 10,
+      step: 2.5,
+      restSec: 120,
+      failStreak: 0,
+      postDeloadRetry: false,
+      block: 'normal'
+    },
+    deadlift: {
+      label: 'Deadlift',
+      weight: 105,
+      sets: 3,
+      reps: 4,
+      minReps: 4,
+      maxReps: 6,
+      step: 2.5,
+      restSec: 180,
+      failStreak: 0,
+      postDeloadRetry: false,
+      block: 'normal'
+    },
+    pullups: {
+      label: 'Pull-ups',
+      weight: 0,
+      sets: 3,
+      reps: 8,
+      restSec: 120
+    }
+  },
+  sessions: []
+};
+
+export function cloneDefaultState() {
+  return JSON.parse(JSON.stringify(DEFAULT_STATE));
+}
+
+export function roundToStep(value, step = 2.5) {
+  const num = Number(value);
+  const s = Number(step) || 2.5;
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num / s) * s;
+}
+
+export function estimate1RM(weight, reps) {
+  const w = Number(weight);
+  const r = Number(reps);
+  if (!Number.isFinite(w) || w <= 0) return 0;
+  if (!Number.isFinite(r) || r <= 1) return w;
+  return Math.round(w * (1 + r / 30) * 10) / 10;
+}
+
+export function buildSessionTemplate(state, sessionType) {
+  const isW2 = state?.settings?.window === 'W2';
+  const lifts = state?.lifts || DEFAULT_STATE.lifts;
+
+  const makeBarbellEntry = (key, overrides = {}) => {
+    const base = lifts[key];
+    const sets = overrides.sets ?? (isW2 ? 2 : base.sets);
+    const reps = overrides.reps ?? (isW2 ? 5 : base.reps);
+    const weight = overrides.weight ?? base.weight;
+    return {
+      key,
+      label: base.label,
+      kind: 'barbell',
+      weight,
+      sets,
+      targetReps: reps,
+      step: base.step || 2.5,
+      restSec: base.restSec || 120,
+      loggedReps: new Array(sets).fill(null)
+    };
+  };
+
+  switch (sessionType) {
+    case 'thu_a':
+      return {
+        type: 'thu_a',
+        title: isW2 ? 'Thu A (W2 Maint)' : 'Thu A (Squat)',
+        isDeload: false,
+        isMaintenance: isW2,
+        defaultRun: isW2 ? '10km flat easy-steady' : '5km @ 10kmh easy',
+        exercises: [
+          makeBarbellEntry('squat'),
+          makeBarbellEntry('bench'),
+          makeBarbellEntry('ohp'),
+          {
+            key: 'pullups',
+            label: 'Pull-ups',
+            kind: 'bodyweight',
+            weight: lifts.pullups?.weight ?? 0,
+            sets: 3,
+            targetReps: lifts.pullups?.reps ?? 8,
+            step: 2.5,
+            restSec: 120,
+            loggedReps: [null, null, null]
+          }
+        ],
+        showMaxHang: true,
+        showRun: true
+      };
+
+    case 'thu_b':
+      return {
+        type: 'thu_b',
+        title: isW2 ? 'Thu B (W2 Maint)' : 'Thu B (Deadlift)',
+        isDeload: false,
+        isMaintenance: isW2,
+        defaultRun: isW2 ? '10km flat easy-steady' : '5km @ 10kmh easy',
+        exercises: [
+          makeBarbellEntry('deadlift'),
+          makeBarbellEntry('ohp'),
+          makeBarbellEntry('bench'),
+          {
+            key: 'pullups',
+            label: 'Pull-ups',
+            kind: 'bodyweight',
+            weight: lifts.pullups?.weight ?? 0,
+            sets: 3,
+            targetReps: lifts.pullups?.reps ?? 8,
+            step: 2.5,
+            restSec: 120,
+            loggedReps: [null, null, null]
+          }
+        ],
+        showMaxHang: true,
+        showRun: true
+      };
+
+    case 'thu_recov':
+      return {
+        type: 'thu_recov',
+        title: 'Thu Back Recovery',
+        isDeload: false,
+        isMaintenance: true,
+        defaultRun: '5km @ 10kmh easy',
+        exercises: [
+          makeBarbellEntry('bench'),
+          makeBarbellEntry('ohp'),
+          {
+            key: 'pullups',
+            label: 'Pull-ups',
+            kind: 'bodyweight',
+            weight: lifts.pullups?.weight ?? 0,
+            sets: 3,
+            targetReps: lifts.pullups?.reps ?? 8,
+            step: 2.5,
+            restSec: 120,
+            loggedReps: [null, null, null]
+          }
+        ],
+        showMaxHang: true,
+        showRun: true
+      };
+
+    case 'thu_deload': {
+      const activeLower = state?.settings?.nextLower === 'B' ? 'deadlift' : 'squat';
+      return {
+        type: 'thu_deload',
+        title: 'Thu 1-Wk Deload (2x5 @80%)',
+        isDeload: true,
+        isMaintenance: false,
+        defaultRun: isW2 ? '6-8km outdoor easy' : '5km @ 10kmh easy',
+        exercises: [
+          makeBarbellEntry(activeLower, {
+            sets: 2,
+            reps: 5,
+            weight: roundToStep(lifts[activeLower].weight * 0.8, 2.5)
+          }),
+          makeBarbellEntry('bench', {
+            sets: 2,
+            reps: 5,
+            weight: roundToStep(lifts.bench.weight * 0.8, 2.5)
+          }),
+          makeBarbellEntry('ohp', {
+            sets: 2,
+            reps: 5,
+            weight: roundToStep(lifts.ohp.weight * 0.8, 2.5)
+          }),
+          {
+            key: 'pullups',
+            label: 'Pull-ups',
+            kind: 'bodyweight',
+            weight: lifts.pullups?.weight ?? 0,
+            sets: 2,
+            targetReps: Math.max(4, Math.floor((lifts.pullups?.reps ?? 8) * 0.7)),
+            step: 2.5,
+            restSec: 90,
+            loggedReps: [null, null]
+          }
+        ],
+        showMaxHang: true,
+        showRun: true
+      };
+    }
+
+    case 'tue_upper':
+      return {
+        type: 'tue_upper',
+        title: 'Tue Upper (Missed Pump)',
+        isDeload: false,
+        isMaintenance: isW2,
+        defaultRun: isW2 ? '5km hill/easy (no sprint)' : '5km @ 10kmh easy',
+        exercises: [
+          makeBarbellEntry('bench'),
+          makeBarbellEntry('ohp'),
+          {
+            key: 'pullups',
+            label: 'Pull-ups',
+            kind: 'bodyweight',
+            weight: lifts.pullups?.weight ?? 0,
+            sets: 3,
+            targetReps: lifts.pullups?.reps ?? 8,
+            step: 2.5,
+            restSec: 120,
+            loggedReps: [null, null, null]
+          }
+        ],
+        showMaxHang: true,
+        showRun: true
+      };
+
+    case 'weekend_home':
+      return {
+        type: 'weekend_home',
+        title: 'Weekend Home (15 min)',
+        isDeload: false,
+        isMaintenance: true,
+        defaultRun: '',
+        exercises: [
+          {
+            key: 'pullups',
+            label: 'Pull-ups',
+            kind: 'bodyweight',
+            weight: lifts.pullups?.weight ?? 0,
+            sets: 3,
+            targetReps: lifts.pullups?.reps ?? 8,
+            step: 2.5,
+            restSec: 90,
+            loggedReps: [null, null, null]
+          },
+          {
+            key: 'pushups',
+            label: 'Push-ups',
+            kind: 'bodyweight',
+            weight: 0,
+            sets: 3,
+            targetReps: 15,
+            step: 2.5,
+            restSec: 90,
+            loggedReps: [null, null, null]
+          },
+          {
+            key: 'split_squat',
+            label: 'Split Squats / Rev Lunges (per leg)',
+            kind: 'bodyweight',
+            weight: 0,
+            sets: 3,
+            targetReps: 10,
+            step: 2.5,
+            restSec: 90,
+            loggedReps: [null, null, null]
+          },
+          {
+            key: 'side_plank',
+            label: 'Side Planks (sec/side)',
+            kind: 'timed',
+            weight: 0,
+            sets: 2,
+            targetReps: 40,
+            step: 5,
+            restSec: 60,
+            loggedReps: [null, null]
+          }
+        ],
+        showMaxHang: false,
+        showRun: false
+      };
+
+    default:
+      return buildSessionTemplate(state, 'thu_a');
+  }
+}
+
+export function evaluateLiftProgression(
+  lift,
+  loggedWeight,
+  loggedRepsArray,
+  opts = { isDeload: false, isMaintenance: false }
+) {
+  const nextLift = { ...lift };
+  const isDeload = Boolean(opts?.isDeload);
+  const isMaintenance = Boolean(opts?.isMaintenance);
+  const cleanReps = (loggedRepsArray || []).filter((r) => r !== null && r !== undefined);
+
+  if (cleanReps.length === 0) {
+    return {
+      nextLift,
+      status: 'pending',
+      badgeText: `Target: ${lift.sets}x${lift.reps} @ ${lift.weight}kg`
+    };
+  }
+
+  if (isDeload) {
+    nextLift.postDeloadRetry = lift.failStreak >= 2;
+    nextLift.failStreak = 0;
+    return {
+      nextLift,
+      status: 'deload',
+      badgeText: nextLift.postDeloadRetry
+        ? `Deload logged — retry ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
+        : `Deload logged — resume ${lift.sets}x${lift.reps} @ ${lift.weight}kg`
+    };
+  }
+
+  if (isMaintenance) {
+    const w = Number(loggedWeight);
+    if (Number.isFinite(w) && w > 0) {
+      nextLift.weight = w;
+    }
+    return {
+      nextLift,
+      status: 'maintained',
+      badgeText: `Maintained @ ${nextLift.weight}kg (RPE 7–8)`
+    };
+  }
+
+  const w = Number(loggedWeight);
+  const hitAllSets =
+    cleanReps.length >= lift.sets &&
+    cleanReps.slice(0, lift.sets).every((r) => Number(r) >= lift.reps) &&
+    Number.isFinite(w) &&
+    w >= lift.weight;
+
+  if (hitAllSets) {
+    nextLift.weight = w;
+    nextLift.failStreak = 0;
+    nextLift.postDeloadRetry = false;
+    if (lift.reps < lift.maxReps) {
+      nextLift.reps = lift.reps + 1;
+      return {
+        nextLift,
+        status: 'advance_reps',
+        badgeText: `Clean → next: ${nextLift.sets}x${nextLift.reps} @ ${nextLift.weight}kg`
+      };
+    }
+    const step = lift.step || 2.5;
+    nextLift.weight = Math.round((w + step) * 100) / 100;
+    nextLift.reps = lift.minReps;
+    return {
+      nextLift,
+      status: 'advance_weight',
+      badgeText: `Top reps hit → next: ${nextLift.sets}x${nextLift.reps} @ ${nextLift.weight}kg`
+    };
+  }
+
+  // Missed target
+  if (lift.postDeloadRetry) {
+    const step = lift.step || 2.5;
+    nextLift.failStreak = 0;
+    nextLift.postDeloadRetry = false;
+    if (lift.sets < 4) {
+      nextLift.weight = roundToStep(lift.weight * 0.9, step);
+      nextLift.sets = 4;
+      nextLift.reps = lift.minReps;
+      return {
+        nextLift,
+        status: 'plateau_4sets',
+        badgeText: `Plateau → drop 10% & move to 4x${nextLift.reps} @ ${nextLift.weight}kg`
+      };
+    }
+    // Already at 4 sets: switch block between normal/strength (3-5) and hypertrophy (8-10)
+    const toHypertrophy = lift.block !== 'hypertrophy';
+    nextLift.block = toHypertrophy ? 'hypertrophy' : 'strength';
+    nextLift.minReps = toHypertrophy ? 8 : 3;
+    nextLift.maxReps = toHypertrophy ? 10 : 5;
+    nextLift.reps = nextLift.minReps;
+    nextLift.weight = roundToStep(lift.weight * 0.9, step);
+    return {
+      nextLift,
+      status: 'plateau_block',
+      badgeText: `4-set plateau → switch to ${nextLift.block} 4x${nextLift.minReps}–${nextLift.maxReps} @ ${nextLift.weight}kg`
+    };
+  }
+
+  nextLift.failStreak = (lift.failStreak || 0) + 1;
+  if (nextLift.failStreak === 1) {
+    return {
+      nextLift,
+      status: 'miss_repeat',
+      badgeText: `Missed — repeat ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
+    };
+  }
+
+  const deloadWeight = roundToStep(lift.weight * 0.8, 2.5);
+  return {
+    nextLift,
+    status: 'miss_deload',
+    badgeText: `2nd miss — take 1-wk deload (2x5 @ ${deloadWeight}kg)`
+  };
+}
+
+// RFC-4180 CSV parser supporting quoted commas and CRLF/LF
+export function parseCsvRows(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+const MONTHS = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12
+};
+
+function formatIsoDate(year, month, day) {
+  const mm = String(month).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+}
+
+function parseMonthDayYear(str) {
+  const clean = (str || '').trim();
+  if (!clean) return null;
+  // ISO YYYY-MM-DD
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (iso) {
+    return { year: Number(iso[1]), month: Number(iso[2]), day: Number(iso[3]) };
+  }
+  // "Dec 10, 2026" or "Dec 10"
+  const m = /^([A-Za-z]{3})\s+(\d{1,2})(?:,\s*(\d{4}))?$/.exec(clean);
+  if (!m) return null;
+  const month = MONTHS[m[1].toLowerCase()];
+  if (!month) return null;
+  return {
+    year: m[3] ? Number(m[3]) : null,
+    month,
+    day: Number(m[2])
+  };
+}
+
+function toNumOrNull(val) {
+  const s = (val ?? '').toString().trim();
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function parseGymCsv(csvText, opts = {}) {
+  const includeFuture = Boolean(opts.includeFuture);
+  const todayStr = opts.todayStr || new Date().toISOString().slice(0, 10);
+  const rows = parseCsvRows(csvText);
+  if (rows.length <= 1) return { sessions: [], skippedFutureCount: 0 };
+
+  const header = rows[0].map((h) => h.trim().toLowerCase());
+  const hasNotesCol = header.includes('week_notes') || header.length >= 15;
+
+  const rawEntries = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || r.every((c) => !c || !c.trim())) continue;
+    const parsedDate = parseMonthDayYear(r[1]);
+    if (!parsedDate) continue;
+
+    const body = toNumOrNull(r[2]);
+    const squat = toNumOrNull(r[3]);
+    const bench = toNumOrNull(r[4]);
+    const rowOrPullupsRaw = (r[5] ?? '').trim();
+    const rowNum = toNumOrNull(rowOrPullupsRaw);
+    const sh = toNumOrNull(r[6]);
+    const dead = toNumOrNull(r[7]);
+    const run = (r[8] ?? '').trim();
+    const notes = hasNotesCol ? (r[14] ?? '').trim() : '';
+
+    rawEntries.push({
+      sxr: (r[0] ?? '').trim(),
+      parsedDate,
+      body,
+      squat,
+      bench,
+      rowNum,
+      pullupsText: rowNum === null ? rowOrPullupsRaw : '',
+      sh,
+      dead,
+      run,
+      notes
+    });
+  }
+
+  // Reconstruct exact years (reverse-chronological sheet convention)
+  const resolvedDates = new Array(rawEntries.length).fill(null);
+  const explicitIdx = rawEntries.findIndex((e) => e.parsedDate.year !== null);
+
+  if (explicitIdx !== -1) {
+    // Walk down from first explicit row, then up if needed
+    for (let i = 0; i < rawEntries.length; i++) {
+      if (rawEntries[i].parsedDate.year !== null) {
+        const d = rawEntries[i].parsedDate;
+        resolvedDates[i] = { year: d.year, month: d.month, day: d.day };
+      }
+    }
+    for (let i = 1; i < rawEntries.length; i++) {
+      if (!resolvedDates[i] && resolvedDates[i - 1]) {
+        const prev = resolvedDates[i - 1];
+        const cur = rawEntries[i].parsedDate;
+        const year = cur.month > prev.month ? prev.year - 1 : prev.year;
+        resolvedDates[i] = { year, month: cur.month, day: cur.day };
+      }
+    }
+    for (let i = rawEntries.length - 2; i >= 0; i--) {
+      if (!resolvedDates[i] && resolvedDates[i + 1]) {
+        const next = resolvedDates[i + 1];
+        const cur = rawEntries[i].parsedDate;
+        const year = cur.month < next.month ? next.year + 1 : next.year;
+        resolvedDates[i] = { year, month: cur.month, day: cur.day };
+      }
+    }
+  } else {
+    // Dateless Mon D format (original gym - main.csv)
+    // Anchor on the newest row that has any lift or bodyweight logged
+    let anchorIdx = rawEntries.findIndex(
+      (e) => e.squat !== null || e.bench !== null || e.sh !== null || e.dead !== null || e.body !== null
+    );
+    if (anchorIdx === -1) anchorIdx = 0;
+
+    const [tYear, tMonth, tDay] = todayStr.split('-').map(Number);
+    const todayDate = new Date(Date.UTC(tYear, tMonth - 1, tDay));
+    const anchorMd = rawEntries[anchorIdx].parsedDate;
+    const candidate = new Date(Date.UTC(tYear, anchorMd.month - 1, anchorMd.day));
+    const diffDays = (candidate - todayDate) / 86400000;
+    const anchorYear = diffDays > 14 ? tYear - 1 : tYear;
+
+    resolvedDates[anchorIdx] = { year: anchorYear, month: anchorMd.month, day: anchorMd.day };
+    for (let i = anchorIdx - 1; i >= 0; i--) {
+      const next = resolvedDates[i + 1];
+      const cur = rawEntries[i].parsedDate;
+      const year = cur.month < next.month ? next.year + 1 : next.year;
+      resolvedDates[i] = { year, month: cur.month, day: cur.day };
+    }
+    for (let i = anchorIdx + 1; i < rawEntries.length; i++) {
+      const prev = resolvedDates[i - 1];
+      const cur = rawEntries[i].parsedDate;
+      const year = cur.month > prev.month ? prev.year - 1 : prev.year;
+      resolvedDates[i] = { year, month: cur.month, day: cur.day };
+    }
+  }
+
+  const sessions = [];
+  let skippedFutureCount = 0;
+
+  for (let i = 0; i < rawEntries.length; i++) {
+    const e = rawEntries[i];
+    const d = resolvedDates[i];
+    if (!d) continue;
+    const iso = formatIsoDate(d.year, d.month, d.day);
+
+    const hasAnyLift =
+      e.squat !== null || e.bench !== null || e.sh !== null || e.dead !== null || e.body !== null;
+    if (!hasAnyLift) {
+      if (iso > todayStr) skippedFutureCount++;
+      continue;
+    }
+
+    // Future pre-filled template rows have no bodyweight logged yet
+    if (!includeFuture && iso > todayStr && e.body === null) {
+      skippedFutureCount++;
+      continue;
+    }
+
+    const exercises = {};
+    if (e.squat !== null) exercises.squat = { weight: e.squat };
+    if (e.bench !== null) exercises.bench = { weight: e.bench };
+    if (e.sh !== null) exercises.ohp = { weight: e.sh };
+    if (e.dead !== null) exercises.deadlift = { weight: e.dead };
+    if (e.rowNum !== null) {
+      exercises.row = { weight: e.rowNum };
+    } else if (e.pullupsText) {
+      exercises.pullups = { note: e.pullupsText };
+    }
+
+    sessions.push({
+      id: `${iso}-${i}`,
+      date: iso,
+      sxr: e.sxr,
+      type: inferSessionType(e.sxr, e.squat !== null, e.dead !== null),
+      bodyweight: e.body,
+      exercises,
+      run: e.run,
+      maxHangSec: null,
+      notes: e.notes
+    });
+  }
+
+  sessions.sort((a, b) => b.date.localeCompare(a.date));
+  return { sessions, skippedFutureCount };
+}
+
+function inferSessionType(sxr, hasSquat, hasDead) {
+  const s = (sxr || '').toLowerCase();
+  if (s.includes('deload')) return 'thu_deload';
+  if (s.includes('recov')) return 'thu_recov';
+  if (s.includes('tue') || s.includes('upper')) return 'tue_upper';
+  if (s.includes('home') || s.includes('weekend')) return 'weekend_home';
+  if (s.includes('w1-a') || s.includes('w2-a') || (hasSquat && !hasDead)) return 'thu_a';
+  if (s.includes('w1-b') || s.includes('w2-b') || (hasDead && !hasSquat)) return 'thu_b';
+  return 'legacy';
+}
+
+function sanitizeCsvField(value) {
+  const str = (value ?? '').toString();
+  const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+export function exportSessionsToCsv(sessions) {
+  const header = ['SxR', 'date', 'body', 'squat', 'bench', 'pullups', 'sh', 'dead', 'run', 'notes'];
+  const sorted = [...(sessions || [])].sort((a, b) => b.date.localeCompare(a.date));
+
+  const lines = [header.join(',')];
+  for (const s of sorted) {
+    const ex = s.exercises || {};
+    const pullupsVal = ex.pullups
+      ? (ex.pullups.reps ? ex.pullups.reps.join('/') : (ex.pullups.note || ''))
+      : (ex.row?.weight ?? '');
+    const row = [
+      s.sxr || s.type || '',
+      s.date || '',
+      s.bodyweight ?? '',
+      ex.squat?.weight ?? '',
+      ex.bench?.weight ?? '',
+      pullupsVal,
+      ex.ohp?.weight ?? '',
+      ex.deadlift?.weight ?? '',
+      s.run || '',
+      s.notes || ''
+    ].map(sanitizeCsvField);
+    lines.push(row.join(','));
+  }
+  return lines.join('\n') + '\n';
+}

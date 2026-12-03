@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LiftLog" />
+  <title>LiftLog — Hybrid Strength Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="" class="brand-icon" width="28" height="28" />
+        <div>
+          <h1 class="brand-title">LiftLog</h1>
+          <span class="brand-sub" id="headerSub">Next: Thu A (Squat)</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="chip-btn" id="windowToggleBtn" title="Switch 6-month training window">
+          W1 Strength
+        </button>
+        <button type="button" class="icon-btn" id="timerOpenBtn" title="Open rest timer" aria-label="Rest timer">
+          ⏱
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main" id="appMain">
+    <!-- WORKOUT TAB -->
+    <section class="tab-panel active" id="tab-workout" aria-label="Workout">
+      <div class="pill-scroll" id="sessionTypePills" role="tablist" aria-label="Session type"></div>
+
+      <div class="card meta-card">
+        <div class="meta-grid">
+          <label class="field">
+            <span class="field-label">Date</span>
+            <input type="date" id="workoutDateInput" class="input" />
+          </label>
+          <label class="field">
+            <span class="field-label">Bodyweight (kg)</span>
+            <input type="number" step="0.1" min="30" max="200" inputmode="decimal" id="workoutBwInput" class="input" placeholder="76.1" />
+          </label>
+        </div>
+      </div>
+
+      <div id="exerciseList" class="exercise-list"></div>
+
+      <div class="card hang-card" id="maxHangCard">
+        <div class="row-between">
+          <div>
+            <h2 class="card-title">Max Hang</h2>
+            <p class="card-hint">1 set spinal decompression after pull-ups</p>
+          </div>
+          <div class="hang-readout" id="hangDisplay">00:00</div>
+        </div>
+        <div class="hang-controls">
+          <button type="button" class="btn btn-secondary" id="hangToggleBtn">Start Hang</button>
+          <button type="button" class="btn btn-ghost" id="hangResetBtn">Reset</button>
+          <input type="number" min="0" max="600" inputmode="numeric" id="hangSecondsInput" class="input input-sm" placeholder="sec" aria-label="Max hang seconds" />
+        </div>
+      </div>
+
+      <div class="card" id="runNotesCard">
+        <label class="field" id="runFieldWrap">
+          <span class="field-label">Run (after lifting)</span>
+          <input type="text" id="workoutRunInput" class="input" placeholder="5km @ 10kmh easy" />
+        </label>
+        <div class="alert-amber hidden" id="sprintWarning">
+          Avoid 20 km/h sprints &amp; all-out final kicks — both past lower-back flare-ups happened right after max-speed sprints.
+        </div>
+        <label class="field mt-10">
+          <span class="field-label">Session Notes</span>
+          <input type="text" id="workoutNotesInput" class="input" placeholder="How did back &amp; bar speed feel?" />
+        </label>
+      </div>
+
+      <button type="button" class="btn btn-primary btn-block" id="saveWorkoutBtn">
+        Save Workout &amp; Update Next Targets
+      </button>
+    </section>
+
+    <!-- HISTORY TAB -->
+    <section class="tab-panel" id="tab-history" aria-label="History">
+      <div class="pill-scroll" id="chartLiftPills"></div>
+
+      <div class="card chart-card">
+        <div class="stats-grid" id="historyStatsGrid"></div>
+        <div class="chart-wrap" id="historyChartWrap"></div>
+      </div>
+
+      <div class="row-between section-head">
+        <h2 class="section-title">Logged Sessions</h2>
+        <span class="muted-text" id="historyCountLabel">0 sessions</span>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </section>
+
+    <!-- GUIDE TAB -->
+    <section class="tab-panel" id="tab-guide" aria-label="Training Guide">
+      <div class="guide-stack">
+        <details class="card guide-card" open>
+          <summary class="guide-summary">Annual 2×6-Month Zurich Schedule</summary>
+          <div class="guide-body">
+            <ul>
+              <li><strong>Window 1 (Oct 1 – Mar 31, Indoor / Strength):</strong> Build strength &amp; lean mass (<code>76 → 79–80 kg</code>) with fixed-rep straight sets (<code>3×5 → 3×8</code>) + easy <code>5 km</code> runs.</li>
+              <li><strong>Window 2 (Apr 1 – Sep 30, Zurich Outdoor 10K):</strong> Ramp running smoothly to <code>10 km @ 5:00/km</code> (Tue 5 km hill + Thu 10 km flat). Hold winter weights with <code>2×5 @ RPE 7–8</code> maintenance and keep BW <code>78–80 kg</code>.</li>
+              <li><strong>Every Oct 1:</strong> Switch back to Window 1 starting ~2.5–5 kg heavier than the previous winter — zero injury resets.</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="card guide-card">
+          <summary class="guide-summary">Tuesday Body Pump (Tweaks &amp; Missed-Day Rule)</summary>
+          <div class="guide-body">
+            <ul>
+              <li><strong>Back track:</strong> Use <code>3.7 kg=</code> (or <code>2.5 kg=</code> during back recovery). Pick <strong>more shoulder presses</strong> and <strong>fewer bent-over deadrows</strong>; ribs down, glutes tight.</li>
+              <li><strong>Squat track:</strong> Use <code>2.5 kg=</code> and stop right at <strong>parallel</strong> (no bottom pelvic tuck).</li>
+              <li><strong>Lunge track:</strong> <strong>No bar on back</strong> — bodyweight lunges or hold 1 light plate at chest (goblet).</li>
+              <li><strong>Run after Body Pump:</strong> Easy <code>5 km @ 10 km/h</code> in winter; gradual <code>5 km</code> uphill in summer (NO 20 km/h sprint).</li>
+              <li><strong>If you miss Tuesday Body Pump:</strong> Use <strong>Tue Upper</strong> preset (Bench + OHP + Pull-ups + Max Hang + easy 5 km). <strong>NEVER Squat or Deadlift on Tuesday.</strong></li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="card guide-card">
+          <summary class="guide-summary">Thursday Exact Order &amp; Rest Times</summary>
+          <div class="guide-body">
+            <ul>
+              <li><strong>Always Lift FIRST, Run SECOND.</strong> Never Squat and Deadlift on the same day.</li>
+              <li><strong>Week A:</strong> Squat → Bench → OHP → Pull-ups (3 sets) → 1 Max Hang → Run.</li>
+              <li><strong>Week B:</strong> Deadlift (trap bar if available) → OHP → Bench → Pull-ups (3 sets) → 1 Max Hang → Run.</li>
+              <li><strong>Barbell Row:</strong> Dropped permanently to protect your lower back.</li>
+              <li><strong>Rest:</strong> <code>2:30–3:00</code> between Squat/Deadlift sets; <code>2:00</code> between Bench/OHP/Pull-up sets.</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="card guide-card">
+          <summary class="guide-summary">Fixed-Rep Ladders, Deloads &amp; Plateau Rules</summary>
+          <div class="guide-body">
+            <ul>
+              <li><strong>Set 1 discipline:</strong> Stop at the exact target rep even if you feel 3+ more in the tank (keep RPE 7–8 / 1–2 reps in reserve).</li>
+              <li><strong>Squat &amp; Bench:</strong> <code>3×5 → 3×6 → 3×7 → 3×8</code> → add <code>+2.5 kg</code>, reset to <code>3×5</code>.</li>
+              <li><strong>Deadlift:</strong> <code>3×4 → 3×5 → 3×6</code> → add <code>+2.5 kg</code> (or +5 kg if crisp), reset to <code>3×4</code>.</li>
+              <li><strong>OHP:</strong> <code>3×6 → 3×7 → 3×8 → 3×9 → 3×10</code> → add <code>+2.5 kg</code>, reset to <code>3×6</code> (or <code>3×5 → 3×8</code> with 1 kg microplates).</li>
+              <li><strong>1st miss:</strong> Repeat exact same weight &amp; reps next time.</li>
+              <li><strong>2nd miss in a row (or tight back):</strong> Take a 1-week deload (<code>2×5 @ 80%</code>), then retry once.</li>
+              <li><strong>Fail again after deload:</strong> Drop weight <code>10%</code> and move to <strong>4 sets</strong> (<code>4×5 → 4×8</code>). If 4 sets later stalls, alternate 6–8 week blocks of <code>4×8–10</code> and <code>4×3–5</code>.</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="card guide-card">
+          <summary class="guide-summary">Squat Depth, Back Safety &amp; Sprints</summary>
+          <div class="guide-body">
+            <ul>
+              <li><strong>No 20 km/h sprints:</strong> Both past back flare-ups happened right after <code>0.5 km @ 20 km/h</code> sprints. Finish outdoor runs smoothly (~85% effort, no final all-out kick).</li>
+              <li><strong>Squat depth check:</strong> Hip crease level with top of knee (parallel) with a flat lower back and zero butt wink. Film side-view with tucked shirt or test at home with a broomstick (head / upper back / tailbone).</li>
+              <li><strong>Fix rounding:</strong> Put <code>1.25 kg</code> plates under heels, widen stance slightly, toes out ~25–30°.</li>
+              <li><strong>April outdoor ramp:</strong> Increase running gradually <code>5 → 7 → 8 → 8.5 → 9 → 10 km</code> over 4–5 weeks.</li>
+              <li><strong>Red flag:</strong> If lower-back pain radiates into glute/leg or causes numbness/tingling, stop axial lifts and see a sports physio.</li>
+            </ul>
+          </div>
+        </details>
+
+        <details class="card guide-card">
+          <summary class="guide-summary">Weekend 15-Min Home Workout &amp; Nutrition</summary>
+          <div class="guide-body">
+            <ul>
+              <li><strong>Weekends (Sat OR Sun, not both):</strong> Rest by default; only do group classes if 100% fresh, OR run the 15-min Home Session:</li>
+              <li><strong>Home Session:</strong> Pull-ups <code>3 sets</code> (1–2 RIR) + Push-ups <code>3 sets</code> (1–2 RIR) + Split squats / reverse lunges <code>2–3×10/leg</code> (<strong>NO jumping squats</strong>) + optional Side planks <code>2×30–45s/side</code>.</li>
+              <li><strong>Home rest:</strong> <code>90–120s</code> straight sets (or rotate Pull-ups → Push-ups → Split squats with <code>45–60s</code> between moves).</li>
+              <li><strong>Nutrition (180 cm lean):</strong> Winter slow gain <code>+0.2 kg/wk</code> (<code>+200–250 kcal/day</code>, <code>140–160 g</code> protein/day) from 76 → 79–80 kg. Eat extra carbs on summer run days so BW doesn't drop back to 75.5 kg.</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- DATA TAB -->
+    <section class="tab-panel" id="tab-data" aria-label="Data and Settings">
+      <div class="card">
+        <h2 class="card-title">Backup &amp; Google Sheets CSV</h2>
+        <p class="card-hint">All data stays in your browser's localStorage. Export regularly before clearing browser data.</p>
+        <div class="btn-grid mt-10">
+          <label class="btn btn-primary file-btn">
+            Import CSV
+            <input type="file" id="importCsvInput" accept=".csv,text/csv" hidden />
+          </label>
+          <button type="button" class="btn btn-secondary" id="exportCsvBtn">Export CSV</button>
+          <button type="button" class="btn btn-secondary" id="exportJsonBtn">Export JSON</button>
+          <label class="btn btn-secondary file-btn">
+            Import JSON
+            <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Current Lift Targets</h2>
+        <p class="card-hint">Adjust next target weights, sets, reps, or step (use <code>1</code> kg if you get microplates).</p>
+        <div id="targetEditorList" class="target-editor-list"></div>
+      </div>
+
+      <div class="card danger-card">
+        <h2 class="card-title">Reset App Data</h2>
+        <p class="card-hint">Clears all logged sessions and restores default starting weights.</p>
+        <button type="button" class="btn btn-danger mt-10" id="resetDataBtn">Reset All Data</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- FLOATING REST TIMER BAR -->
+  <div class="rest-timer-bar hidden" id="restTimerBar" role="region" aria-label="Rest timer">
+    <div class="rest-top">
+      <div>
+        <span class="rest-label" id="restTimerLabel">Rest Timer</span>
+        <span class="rest-clock" id="restTimerClock">02:00</span>
+      </div>
+      <div class="rest-actions">
+        <button type="button" class="chip-btn" id="restAdd30Btn">+30s</button>
+        <button type="button" class="chip-btn" id="restPauseBtn">Pause</button>
+        <button type="button" class="chip-btn" id="restDismissBtn" aria-label="Dismiss timer">✕</button>
+      </div>
+    </div>
+    <div class="rest-presets">
+      <button type="button" class="preset-btn" data-sec="60">1:00</button>
+      <button type="button" class="preset-btn" data-sec="90">1:30</button>
+      <button type="button" class="preset-btn" data-sec="120">2:00</button>
+      <button type="button" class="preset-btn" data-sec="150">2:30</button>
+      <button type="button" class="preset-btn" data-sec="180">3:00</button>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAVIGATION -->
+  <nav class="bottom-nav" aria-label="Primary navigation">
+    <button type="button" class="nav-btn active" data-tab="workout">
+      <span class="nav-ico">🏋</span>
+      <span class="nav-lbl">Workout</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="history">
+      <span class="nav-ico">📈</span>
+      <span class="nav-lbl">History</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="guide">
+      <span class="nav-ico">📘</span>
+      <span class="nav-lbl">Guide</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="data">
+      <span class="nav-ico">💾</span>
+      <span class="nav-lbl">Data</span>
+    </button>
+  </nav>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
