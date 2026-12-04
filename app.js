@@ -21,9 +21,9 @@ const SESSION_TYPES = [
   { id: 'thu_a', label: 'A · Squat' },
   { id: 'thu_b', label: 'B · Deadlift' },
   { id: 'tue_upper', label: 'Upper' },
-  { id: 'thu_recov', label: 'Recovery' },
+  { id: 'weekend_home', label: 'Home 15m' },
   { id: 'thu_deload', label: 'Deload' },
-  { id: 'weekend_home', label: 'Home 15m' }
+  { id: 'thu_recov', label: 'Recovery' }
 ];
 
 const CHART_METRICS = [
