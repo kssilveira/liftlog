@@ -530,7 +530,8 @@ export function buildSessionTemplate(state, sessionType, dateStr = null) {
       };
 
     case 'thu_deload': {
-      const activeLower = state?.settings?.nextLower === 'B' ? 'deadlift' : 'squat';
+      const rec = recommendNextSession(state, dateStr);
+      const activeLower = rec.preferredMain === 'thu_b' ? 'deadlift' : 'squat';
       return {
         type: 'thu_deload',
         title: 'Deload (2x5 @80%)',
