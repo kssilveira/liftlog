@@ -3,6 +3,7 @@ import {
   cloneDefaultState,
   buildSessionTemplate,
   evaluateLiftProgression,
+  evaluateBodyweightTrend,
   estimate1RM,
   parseGymCsv,
   exportSessionsToCsv
@@ -230,6 +231,29 @@ function renderExercises() {
   });
 }
 
+function renderBwTrendBadge() {
+  const badge = $('#bwTrendBadge');
+  const pendingBwRaw = $('#workoutBwInput').value.trim();
+  const pendingBw = pendingBwRaw ? Number(pendingBwRaw) : null;
+  const pendingDate = $('#workoutDateInput').value || todayIso();
+
+  const trend = evaluateBodyweightTrend(state.sessions, {
+    window: state.settings.window,
+    targetBw: state.settings.targetBw,
+    pendingBw,
+    pendingDate
+  });
+
+  if (!trend.badgeText) {
+    badge.className = 'prog-badge mt-10 hidden';
+    badge.textContent = '';
+    return;
+  }
+
+  badge.className = `prog-badge mt-10 ${trend.tone || ''}`.trim();
+  badge.textContent = trend.badgeText;
+}
+
 function renderWorkoutTab() {
   renderHeader();
   renderSessionPills();
@@ -246,6 +270,7 @@ function renderWorkoutTab() {
   $('#workoutRunInput').value = draft.defaultRun || '';
   checkSprintWarning();
 
+  renderBwTrendBadge();
   renderExercises();
 }
 
@@ -493,8 +518,11 @@ function renderSvgChart(pts) {
   const padB = 24;
 
   const vals = pts.map((p) => p.val);
-  let minV = Math.min(...vals);
-  let maxV = Math.max(...vals);
+  const targetBw = chartMetric === 'bodyweight' && Number(state.settings.targetBw) > 0
+    ? Number(state.settings.targetBw)
+    : null;
+  let minV = Math.min(...vals, ...(targetBw !== null ? [targetBw] : []));
+  let maxV = Math.max(...vals, ...(targetBw !== null ? [targetBw] : []));
   if (minV === maxV) {
     minV -= 5;
     maxV += 5;
@@ -511,6 +539,14 @@ function renderSvgChart(pts) {
     const y = padT + (1 - (p.val - minV) / (maxV - minV)) * plotH;
     return { x, y, ...p };
   });
+
+  const targetLine = targetBw !== null
+    ? (() => {
+        const ty = padT + (1 - (targetBw - minV) / (maxV - minV)) * plotH;
+        return `<line x1="${padL}" y1="${ty.toFixed(1)}" x2="${w - padR}" y2="${ty.toFixed(1)}" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="5 4" />
+                <text x="${w - padR}" y="${Math.max(11, ty - 4).toFixed(1)}" fill="#f59e0b" font-size="10" text-anchor="end">Target ${targetBw}kg</text>`;
+      })()
+    : '';
 
   const polyline = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
   const dots = coords
@@ -530,6 +566,7 @@ function renderSvgChart(pts) {
       <text x="4" y="${h - padB}" fill="#94a3b8" font-size="11">${minV.toFixed(1)}</text>
       <text x="${padL}" y="${h - 6}" fill="#94a3b8" font-size="10">${firstDate}</text>
       <text x="${w - padR}" y="${h - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${lastDate}</text>
+      ${targetLine}
       ${pts.length > 1 ? `<polyline fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${polyline}" />` : ''}
       ${dots}
     </svg>
@@ -557,6 +594,24 @@ function renderHistoryTab() {
     <div class="stat-box"><span class="stat-val">${bestE1rm ?? '-'}</span><span class="stat-lbl">Est 1RM</span></div>
     <div class="stat-box"><span class="stat-val">${pctBw ? `${pctBw}%` : '-'}</span><span class="stat-lbl">% BW</span></div>
   `;
+
+  const histBwBadge = $('#historyBwBadge');
+  if (chartMetric === 'bodyweight') {
+    const trend = evaluateBodyweightTrend(state.sessions, {
+      window: state.settings.window,
+      targetBw: state.settings.targetBw
+    });
+    if (trend.badgeText) {
+      histBwBadge.className = `prog-badge ${trend.tone || ''}`.trim();
+      histBwBadge.textContent = trend.badgeText;
+    } else {
+      histBwBadge.className = 'prog-badge hidden';
+      histBwBadge.textContent = '';
+    }
+  } else {
+    histBwBadge.className = 'prog-badge hidden';
+    histBwBadge.textContent = '';
+  }
 
   renderSvgChart(pts);
 
@@ -618,6 +673,11 @@ function renderHistoryTab() {
 
 // Data Tab
 function renderDataTab() {
+  const targetBwInp = $('#targetBwInput');
+  if (targetBwInp) {
+    targetBwInp.value = state.settings.targetBw > 0 ? String(state.settings.targetBw) : '';
+  }
+
   const wrap = $('#targetEditorList');
   wrap.innerHTML = '';
 
@@ -710,8 +770,22 @@ function initEvents() {
     }
   });
 
-  $('#workoutBwInput').addEventListener('change', renderExercises);
+  $('#workoutBwInput').addEventListener('input', () => {
+    renderBwTrendBadge();
+    renderExercises();
+  });
+  $('#workoutDateInput').addEventListener('change', renderBwTrendBadge);
   $('#workoutRunInput').addEventListener('input', checkSprintWarning);
+
+  $('#targetBwInput').addEventListener('change', () => {
+    const raw = $('#targetBwInput').value.trim();
+    const val = raw ? Number(raw) : null;
+    state.settings.targetBw = val && Number.isFinite(val) && val > 0 ? val : null;
+    saveState();
+    renderWorkoutTab();
+    renderHistoryTab();
+    showToast(state.settings.targetBw ? `Target BW set to ${state.settings.targetBw} kg` : 'Bodyweight goal disabled');
+  });
   $('#saveWorkoutBtn').addEventListener('click', saveWorkout);
 
   $('#hangToggleBtn').addEventListener('click', () => {

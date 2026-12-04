@@ -88,6 +88,131 @@ export function estimate1RM(weight, reps) {
   return Math.round(w * (1 + r / 30) * 10) / 10;
 }
 
+export function evaluateBodyweightTrend(
+  sessions,
+  { window = 'W1', targetBw = 80, pendingBw = null, pendingDate = null } = {}
+) {
+  const target = Number(targetBw);
+  if (!Number.isFinite(target) || target <= 0) {
+    return { status: 'disabled', tone: '', ratePerWeek: null, recentAvg: null, badgeText: '' };
+  }
+
+  const byDate = new Map();
+  for (const s of sessions || []) {
+    if (s && s.date && typeof s.bodyweight === 'number' && Number.isFinite(s.bodyweight) && s.bodyweight > 0) {
+      byDate.set(s.date, s.bodyweight);
+    }
+  }
+  const pending = Number(pendingBw);
+  if (pendingDate && Number.isFinite(pending) && pending > 0) {
+    byDate.set(pendingDate, pending);
+  }
+
+  const points = Array.from(byDate.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, bw]) => ({ date, bw }));
+
+  if (points.length < 3) {
+    const latest = points.length ? points[points.length - 1].bw : null;
+    return {
+      status: 'need_data',
+      tone: 'info',
+      ratePerWeek: null,
+      recentAvg: latest,
+      badgeText: `Log 3+ weekly weigh-ins for trend feedback (target: ${target} kg)`
+    };
+  }
+
+  const slice = points.slice(-4);
+  const recent = slice.slice(-2);
+  const prior = slice.slice(0, slice.length - 2);
+
+  const avg = (arr, fn) => arr.reduce((sum, x) => sum + fn(x), 0) / arr.length;
+  const toDays = (iso) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d) / 86400000;
+  };
+
+  const recentAvg = Math.round(avg(recent, (p) => p.bw) * 100) / 100;
+  const priorAvg = avg(prior, (p) => p.bw);
+  const deltaDays = Math.max(7, avg(recent, (p) => toDays(p.date)) - avg(prior, (p) => toDays(p.date)));
+  const ratePerWeek = Math.round(((recentAvg - priorAvg) / deltaDays) * 7 * 100) / 100;
+  const rateStr = `${ratePerWeek >= 0 ? '+' : ''}${ratePerWeek.toFixed(2)}`;
+
+  if (window === 'W2') {
+    const lowBound = Math.round((target - 2) * 10) / 10;
+    if (recentAvg < target - 2) {
+      return {
+        status: 'w2_low',
+        tone: 'warn',
+        ratePerWeek,
+        recentAvg,
+        badgeText: `Drifting low (${recentAvg.toFixed(1)} kg) → add extra carbs on run days (hold ${lowBound}–${target} kg)`
+      };
+    }
+    if (recentAvg > target + 0.8) {
+      return {
+        status: 'w2_high',
+        tone: 'warn',
+        ratePerWeek,
+        recentAvg,
+        badgeText: `Trending high (${recentAvg.toFixed(1)} kg) → trim 1 slice bread or 1 glass milk/day`
+      };
+    }
+    return {
+      status: 'w2_hold',
+      tone: 'ok',
+      ratePerWeek,
+      recentAvg,
+      badgeText: `Holding summer range (${recentAvg.toFixed(1)} kg · target ${lowBound}–${target} kg)`
+    };
+  }
+
+  if (recentAvg >= target + 0.8) {
+    return {
+      status: 'above_target',
+      tone: 'warn',
+      ratePerWeek,
+      recentAvg,
+      badgeText: `Above target (${recentAvg.toFixed(1)} / ${target} kg) → trim 1 slice bread or 1 glass milk/day`
+    };
+  }
+  if (recentAvg >= target - 0.5) {
+    return {
+      status: 'at_target',
+      tone: 'info',
+      ratePerWeek,
+      recentAvg,
+      badgeText: `At target (${recentAvg.toFixed(1)} / ${target} kg) — hold steady`
+    };
+  }
+  if (ratePerWeek < 0.1) {
+    return {
+      status: 'too_slow',
+      tone: 'warn',
+      ratePerWeek,
+      recentAvg,
+      badgeText: `Flat/slow (${rateStr} kg/wk · avg ${recentAvg.toFixed(1)} kg) → add +1 slice bread or 1 glass milk/day`
+    };
+  }
+  if (ratePerWeek > 0.35) {
+    return {
+      status: 'too_fast',
+      tone: 'warn',
+      ratePerWeek,
+      recentAvg,
+      badgeText: `Gaining fast (${rateStr} kg/wk · avg ${recentAvg.toFixed(1)} kg) → trim 1 slice bread or 1 glass milk/day`
+    };
+  }
+  return {
+    status: 'on_track',
+    tone: 'ok',
+    ratePerWeek,
+    recentAvg,
+    badgeText: `On track (${rateStr} kg/wk · avg ${recentAvg.toFixed(1)} → ${target} kg)`
+  };
+}
+
 export function buildSessionTemplate(state, sessionType) {
   const isW2 = state?.settings?.window === 'W2';
   const lifts = state?.lifts || DEFAULT_STATE.lifts;
