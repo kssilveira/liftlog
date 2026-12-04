@@ -1,6 +1,10 @@
 import {
   DEFAULT_STATE,
   cloneDefaultState,
+  resolveActiveWindow,
+  computeWarmups,
+  computePlatesPerSide,
+  evaluateBackupStatus,
   recommendNextSession,
   buildSessionTemplate,
   evaluateLiftProgression,
@@ -11,6 +15,7 @@ import {
 } from './logic.js';
 
 const STORAGE_KEY = 'liftlog_state_v1';
+const DRAFT_STORAGE_KEY = 'liftlog_draft_v1';
 
 const SESSION_TYPES = [
   { id: 'thu_a', label: 'A · Squat' },
@@ -52,6 +57,57 @@ function loadState() {
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function saveDraft() {
+  try {
+    const payload = {
+      sessionType: activeSessionType,
+      dateStr: $('#workoutDateInput')?.value || todayIso(),
+      bwStr: $('#workoutBwInput')?.value || '',
+      runStr: $('#workoutRunInput')?.value || '',
+      notesStr: $('#workoutNotesInput')?.value || '',
+      hangSec: Number($('#hangSecondsInput')?.value || hangElapsedSec || 0),
+      draft
+    };
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearSavedDraft() {
+  localStorage.removeItem(DRAFT_STORAGE_KEY);
+}
+
+function restoreSavedDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    if (!saved || !saved.draft || !Array.isArray(saved.draft.exercises)) return false;
+
+    const hasAnySet = saved.draft.exercises.some(
+      (ex) => Array.isArray(ex.loggedReps) && ex.loggedReps.some((r) => r !== null)
+    );
+    const hasMeta = Boolean(saved.bwStr || saved.notesStr || (saved.hangSec && saved.hangSec > 0));
+    if (!hasAnySet && !hasMeta) return false;
+
+    activeSessionType = saved.sessionType || activeSessionType;
+    draft = saved.draft;
+    if (saved.dateStr) $('#workoutDateInput').value = saved.dateStr;
+    if (saved.bwStr) $('#workoutBwInput').value = saved.bwStr;
+    if (saved.runStr !== undefined) draft.customRun = saved.runStr;
+    if (saved.notesStr) $('#workoutNotesInput').value = saved.notesStr;
+    if (saved.hangSec > 0) {
+      hangElapsedSec = saved.hangSec;
+      $('#hangSecondsInput').value = String(saved.hangSec);
+      $('#hangDisplay').textContent = formatClock(saved.hangSec);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function todayIso() {
@@ -100,17 +156,20 @@ function registerServiceWorker() {
 function applyRecommendedSession(dateStr = todayIso()) {
   const rec = recommendNextSession(state, dateStr);
   activeSessionType = rec.sessionType;
-  draft = buildSessionTemplate(state, activeSessionType);
+  draft = buildSessionTemplate(state, activeSessionType, dateStr);
   renderWorkoutTab();
 }
 
 function renderHeader() {
-  const isW2 = state.settings.window === 'W2';
+  const dateStr = $('#workoutDateInput')?.value || todayIso();
+  const activeWin = resolveActiveWindow(state.settings, dateStr);
+  const isW2 = activeWin === 'W2';
+  const modeTag = state.settings.windowMode === 'manual' ? 'Manual' : 'Auto';
   const winBtn = $('#windowToggleBtn');
-  winBtn.textContent = isW2 ? 'W2 Outdoor' : 'W1 Strength';
+  winBtn.textContent = `${activeWin} · ${modeTag}`;
   winBtn.classList.toggle('w2', isW2);
 
-  const rec = recommendNextSession(state, $('#workoutDateInput')?.value || todayIso());
+  const rec = recommendNextSession(state, dateStr);
   $('#headerSub').textContent = `Suggested: ${rec.label} · ${rec.reason}`;
 }
 
@@ -124,7 +183,9 @@ function renderSessionPills() {
     btn.textContent = t.label;
     btn.addEventListener('click', () => {
       activeSessionType = t.id;
-      draft = buildSessionTemplate(state, activeSessionType);
+      const dateStr = $('#workoutDateInput')?.value || todayIso();
+      draft = buildSessionTemplate(state, activeSessionType, dateStr);
+      clearSavedDraft();
       renderWorkoutTab();
     });
     wrap.appendChild(btn);
@@ -178,15 +239,32 @@ function renderExercises() {
         b.addEventListener('click', () => {
           const dir = Number(b.dataset.dir);
           ex.weight = Math.max(0, Math.round((Number(ex.weight) + dir * step) * 100) / 100);
+          saveDraft();
           renderExercises();
         });
       });
       wInput.addEventListener('change', () => {
         const val = Number(wInput.value);
         ex.weight = Number.isFinite(val) && val >= 0 ? val : 0;
+        saveDraft();
         renderExercises();
       });
       card.appendChild(wRow);
+    }
+
+    if (ex.kind === 'barbell') {
+      const plates = computePlatesPerSide(ex.weight);
+      const warmups = computeWarmups(ex.weight, { step: ex.step || 2.5 });
+      if (plates.length || warmups.length) {
+        const platesStr = plates.length ? `Plates/side: ${plates.join(' + ')} kg` : 'Empty 20kg bar';
+        const warmupStr = warmups.length
+          ? `Warm-up: ${warmups.map((w) => `${w.weight}×${w.reps}`).join(' → ')}`
+          : '';
+        const details = document.createElement('details');
+        details.className = 'warmup-box';
+        details.innerHTML = `<summary>${platesStr}${warmupStr ? ' · Warm-up ▾' : ''}</summary>${warmupStr ? `<div class="warmup-sets">${warmupStr}</div>` : ''}`;
+        card.appendChild(details);
+      }
     }
 
     const setsRow = document.createElement('div');
@@ -210,14 +288,15 @@ function renderExercises() {
         } else {
           ex.loggedReps[setIdx] = null;
         }
+        saveDraft();
         renderExercises();
       });
       setsRow.appendChild(pill);
     });
     card.appendChild(setsRow);
 
-    // Live progression preview badge for main barbell lifts
-    if (ex.kind === 'barbell' && state.lifts[ex.key]) {
+    // Live progression preview badge for tracked lifts
+    if ((ex.kind === 'barbell' || ex.tracksProgression) && state.lifts[ex.key]) {
       const evalRes = evaluateLiftProgression(
         state.lifts[ex.key],
         ex.weight,
@@ -251,8 +330,9 @@ function renderBwTrendBadge() {
   const pendingBw = pendingBwRaw ? Number(pendingBwRaw) : null;
   const pendingDate = $('#workoutDateInput').value || todayIso();
 
+  const dateStr = $('#workoutDateInput').value || todayIso();
   const trend = evaluateBodyweightTrend(state.sessions, {
-    window: state.settings.window,
+    window: resolveActiveWindow(state.settings, dateStr),
     targetBw: state.settings.targetBw,
     pendingBw,
     pendingDate
@@ -281,7 +361,7 @@ function renderWorkoutTab() {
 
   $('#maxHangCard').classList.toggle('hidden', !draft.showMaxHang);
   $('#runFieldWrap').classList.toggle('hidden', !draft.showRun);
-  $('#workoutRunInput').value = draft.defaultRun || '';
+  $('#workoutRunInput').value = draft.customRun !== undefined ? draft.customRun : (draft.defaultRun || '');
   checkSprintWarning();
 
   renderBwTrendBadge();
@@ -305,7 +385,7 @@ function buildSxRString() {
   if (draft.type === 'tue_upper') return 'Upper Day';
   if (draft.type === 'weekend_home') return 'Home 15m';
 
-  const prefix = state.settings.window === 'W2' ? 'W2' : 'W1';
+  const prefix = resolveActiveWindow(state.settings, $('#workoutDateInput')?.value || todayIso());
   if (draft.type === 'thu_a') {
     const s = exMap.squat;
     const b = exMap.bench;
@@ -341,7 +421,7 @@ function saveWorkout() {
       reps: [...ex.loggedReps]
     };
 
-    if (ex.kind === 'barbell' && state.lifts[ex.key]) {
+    if ((ex.kind === 'barbell' || ex.tracksProgression) && state.lifts[ex.key]) {
       const res = evaluateLiftProgression(
         state.lifts[ex.key],
         ex.weight,
@@ -366,6 +446,8 @@ function saveWorkout() {
   if (draft.type === 'thu_a') state.settings.nextLower = 'B';
   else if (draft.type === 'thu_b') state.settings.nextLower = 'A';
 
+  state.settings.sessionsSinceExport = (state.settings.sessionsSinceExport || 0) + 1;
+
   const newSession = {
     id: `${dateStr}-${Date.now()}`,
     date: dateStr,
@@ -381,13 +463,16 @@ function saveWorkout() {
   state.sessions.unshift(newSession);
   state.sessions.sort((a, b) => b.date.localeCompare(a.date));
   saveState();
+  clearSavedDraft();
 
   // Reset form for next session
+  $('#workoutBwInput').value = '';
   $('#workoutNotesInput').value = '';
   resetHangStopwatch();
   applyRecommendedSession($('#workoutDateInput').value || todayIso());
   renderHistoryTab();
   renderDataTab();
+  renderBackupStatus();
   showToast(`Saved ${dateStr}! (${progressionSummary.length ? progressionSummary.join(' · ') : 'Logged'})`);
 }
 
@@ -613,7 +698,7 @@ function renderHistoryTab() {
   const histBwBadge = $('#historyBwBadge');
   if (chartMetric === 'bodyweight') {
     const trend = evaluateBodyweightTrend(state.sessions, {
-      window: state.settings.window,
+      window: resolveActiveWindow(state.settings, todayIso()),
       targetBw: state.settings.targetBw
     });
     if (trend.badgeText) {
@@ -686,6 +771,24 @@ function renderHistoryTab() {
   }
 }
 
+function renderBackupStatus() {
+  const status = evaluateBackupStatus(state.settings, state.sessions.length, todayIso());
+  const badge = $('#backupStatusBadge');
+  const dot = $('#dataNavDot');
+  if (badge) {
+    if (!status.text) {
+      badge.className = 'prog-badge mt-10 hidden';
+      badge.textContent = '';
+    } else {
+      badge.className = `prog-badge mt-10 ${status.tone || ''}`.trim();
+      badge.textContent = status.text;
+    }
+  }
+  if (dot) {
+    dot.classList.toggle('hidden', !status.due);
+  }
+}
+
 // Data Tab
 function renderDataTab() {
   const targetBwInp = $('#targetBwInput');
@@ -693,21 +796,32 @@ function renderDataTab() {
     targetBwInp.value = state.settings.targetBw > 0 ? String(state.settings.targetBw) : '';
   }
 
+  const winSel = $('#windowModeSelect');
+  if (winSel) {
+    if (state.settings.windowMode === 'manual') {
+      winSel.value = state.settings.window === 'W2' ? 'manual-W2' : 'manual-W1';
+    } else {
+      winSel.value = state.settings.hemisphere === 'south' ? 'auto-south' : 'auto-north';
+    }
+  }
+
+  renderBackupStatus();
+
   const wrap = $('#targetEditorList');
   wrap.innerHTML = '';
 
-  for (const key of ['squat', 'bench', 'ohp', 'deadlift']) {
+  for (const key of ['squat', 'bench', 'ohp', 'deadlift', 'pullups']) {
     const l = state.lifts[key];
     const row = document.createElement('div');
     row.className = 'target-row';
     row.innerHTML = `
       <div class="target-row-head">
         <span>${l.label}</span>
-        <span class="muted-text">Fails: ${l.failStreak}${l.postDeloadRetry ? ' · Post-deload retry' : ''}</span>
+        <span class="muted-text">Fails: ${l.failStreak || 0}${l.postDeloadRetry ? ' · Post-deload retry' : ''}</span>
       </div>
       <div class="target-inputs">
         <label>Weight
-          <input type="number" step="0.5" value="${l.weight}" data-field="weight" />
+          <input type="number" step="0.5" min="0" value="${l.weight}" data-field="weight" />
         </label>
         <label>Sets
           <input type="number" min="1" max="6" value="${l.sets}" data-field="sets" />
@@ -729,7 +843,7 @@ function renderDataTab() {
         const field = inp.dataset.field;
         l[field] = Number(inp.value);
         saveState();
-        draft = buildSessionTemplate(state, activeSessionType);
+        draft = buildSessionTemplate(state, activeSessionType, $('#workoutDateInput')?.value || todayIso());
         renderWorkoutTab();
         showToast(`Updated ${l.label} target`);
       });
@@ -763,15 +877,43 @@ function initEvents() {
   });
 
   $('#windowToggleBtn').addEventListener('click', () => {
-    state.settings.window = state.settings.window === 'W1' ? 'W2' : 'W1';
+    const dateStr = $('#workoutDateInput')?.value || todayIso();
+    const currentWin = resolveActiveWindow(state.settings, dateStr);
+    const nextWin = currentWin === 'W1' ? 'W2' : 'W1';
+    state.settings.windowMode = 'manual';
+    state.settings.window = nextWin;
     saveState();
-    draft = buildSessionTemplate(state, activeSessionType);
+    draft = buildSessionTemplate(state, activeSessionType, dateStr);
     renderWorkoutTab();
+    renderDataTab();
     showToast(
-      state.settings.window === 'W2'
-        ? 'Switched to Window 2 (Outdoor 2x5 maintenance)'
-        : 'Switched to Window 1 (Strength 3x5→3x8)'
+      nextWin === 'W2'
+        ? 'Manual Window 2 (Outdoor 2x5 maintenance)'
+        : 'Manual Window 1 (Strength 3x5→3x8)'
     );
+  });
+
+  $('#windowModeSelect').addEventListener('change', () => {
+    const val = $('#windowModeSelect').value;
+    if (val === 'auto-north') {
+      state.settings.windowMode = 'auto';
+      state.settings.hemisphere = 'north';
+    } else if (val === 'auto-south') {
+      state.settings.windowMode = 'auto';
+      state.settings.hemisphere = 'south';
+    } else if (val === 'manual-W1') {
+      state.settings.windowMode = 'manual';
+      state.settings.window = 'W1';
+    } else if (val === 'manual-W2') {
+      state.settings.windowMode = 'manual';
+      state.settings.window = 'W2';
+    }
+    saveState();
+    const dateStr = $('#workoutDateInput')?.value || todayIso();
+    draft = buildSessionTemplate(state, activeSessionType, dateStr);
+    renderWorkoutTab();
+    renderHistoryTab();
+    showToast(`Season window: ${val}`);
   });
 
   $('#timerOpenBtn').addEventListener('click', () => {
@@ -786,14 +928,27 @@ function initEvents() {
   });
 
   $('#workoutBwInput').addEventListener('input', () => {
+    saveDraft();
     renderBwTrendBadge();
     renderExercises();
   });
   $('#workoutDateInput').addEventListener('change', () => {
-    renderHeader();
-    renderBwTrendBadge();
+    const dateStr = $('#workoutDateInput').value || todayIso();
+    if (state.settings.windowMode !== 'manual') {
+      draft = buildSessionTemplate(state, activeSessionType, dateStr);
+      renderWorkoutTab();
+    } else {
+      renderHeader();
+      renderBwTrendBadge();
+    }
+    saveDraft();
   });
-  $('#workoutRunInput').addEventListener('input', checkSprintWarning);
+  $('#workoutRunInput').addEventListener('input', () => {
+    draft.customRun = $('#workoutRunInput').value;
+    checkSprintWarning();
+    saveDraft();
+  });
+  $('#workoutNotesInput').addEventListener('input', saveDraft);
 
   $('#targetBwInput').addEventListener('change', () => {
     const raw = $('#targetBwInput').value.trim();
@@ -814,6 +969,7 @@ function initEvents() {
       $('#hangToggleBtn').textContent = 'Resume Hang';
       $('#hangSecondsInput').value = String(hangElapsedSec);
       updateHangDisplay();
+      saveDraft();
     } else {
       hangStartMs = Date.now();
       hangRunning = true;
@@ -822,7 +978,11 @@ function initEvents() {
       hangInterval = setInterval(updateHangDisplay, 250);
     }
   });
-  $('#hangResetBtn').addEventListener('click', resetHangStopwatch);
+  $('#hangSecondsInput').addEventListener('change', saveDraft);
+  $('#hangResetBtn').addEventListener('click', () => {
+    resetHangStopwatch();
+    saveDraft();
+  });
 
   $('#restAdd30Btn').addEventListener('click', () => {
     if (restRunning) {
@@ -871,8 +1031,10 @@ function initEvents() {
     }
     state.sessions.sort((a, b) => b.date.localeCompare(a.date));
     saveState();
+    clearSavedDraft();
     applyRecommendedSession();
     renderHistoryTab();
+    renderBackupStatus();
     showToast(`Imported ${added} sessions (skipped ${skippedFutureCount} future rows)`);
     ev.target.value = '';
   });
@@ -880,6 +1042,10 @@ function initEvents() {
   $('#exportCsvBtn').addEventListener('click', () => {
     const csv = exportSessionsToCsv(state.sessions);
     downloadFile(`liftlog-export-${todayIso()}.csv`, csv, 'text/csv;charset=utf-8');
+    state.settings.lastExportDate = todayIso();
+    state.settings.sessionsSinceExport = 0;
+    saveState();
+    renderBackupStatus();
     showToast('Exported CSV');
   });
 
@@ -889,6 +1055,10 @@ function initEvents() {
       JSON.stringify(state, null, 2),
       'application/json'
     );
+    state.settings.lastExportDate = todayIso();
+    state.settings.sessionsSinceExport = 0;
+    saveState();
+    renderBackupStatus();
     showToast('Exported JSON backup');
   });
 
@@ -900,8 +1070,19 @@ function initEvents() {
       if (!parsed || !parsed.lifts || !Array.isArray(parsed.sessions)) {
         throw new Error('Invalid backup format');
       }
-      state = parsed;
+      state = {
+        settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+        lifts: {
+          squat: { ...DEFAULT_STATE.lifts.squat, ...(parsed.lifts?.squat || {}) },
+          bench: { ...DEFAULT_STATE.lifts.bench, ...(parsed.lifts?.bench || {}) },
+          ohp: { ...DEFAULT_STATE.lifts.ohp, ...(parsed.lifts?.ohp || {}) },
+          deadlift: { ...DEFAULT_STATE.lifts.deadlift, ...(parsed.lifts?.deadlift || {}) },
+          pullups: { ...DEFAULT_STATE.lifts.pullups, ...(parsed.lifts?.pullups || {}) }
+        },
+        sessions: parsed.sessions
+      };
       saveState();
+      clearSavedDraft();
       applyRecommendedSession();
       renderHistoryTab();
       renderDataTab();
@@ -917,6 +1098,7 @@ function initEvents() {
     if (!confirm('Are you sure? Export a backup first if you want to keep your logs.')) return;
     state = cloneDefaultState();
     saveState();
+    clearSavedDraft();
     applyRecommendedSession();
     renderHistoryTab();
     renderDataTab();
@@ -926,4 +1108,10 @@ function initEvents() {
 
 registerServiceWorker();
 initEvents();
-applyRecommendedSession();
+if (restoreSavedDraft()) {
+  renderWorkoutTab();
+  showToast('Resumed in-progress workout');
+} else {
+  applyRecommendedSession();
+}
+renderBackupStatus();

@@ -1,9 +1,13 @@
 export const DEFAULT_STATE = {
   settings: {
-    window: 'W1', // 'W1' = Oct-Mar Strength, 'W2' = Apr-Sep Outdoor 10K Maintenance
+    window: 'W1', // 'W1' = Strength, 'W2' = Outdoor Maintenance
+    windowMode: 'auto', // 'auto' | 'manual'
+    hemisphere: 'north', // 'north' | 'south'
     nextLower: 'A', // 'A' = Squat, 'B' = Deadlift
     unit: 'kg',
-    targetBw: 80
+    targetBw: 80,
+    lastExportDate: null,
+    sessionsSinceExport: 0
   },
   lifts: {
     squat: {
@@ -62,8 +66,14 @@ export const DEFAULT_STATE = {
       label: 'Pull-ups',
       weight: 0,
       sets: 3,
-      reps: 8,
-      restSec: 120
+      reps: 6,
+      minReps: 6,
+      maxReps: 10,
+      step: 2.5,
+      restSec: 120,
+      failStreak: 0,
+      postDeloadRetry: false,
+      block: 'normal'
     }
   },
   sessions: []
@@ -86,6 +96,89 @@ export function estimate1RM(weight, reps) {
   if (!Number.isFinite(w) || w <= 0) return 0;
   if (!Number.isFinite(r) || r <= 1) return w;
   return Math.round(w * (1 + r / 30) * 10) / 10;
+}
+
+export function resolveActiveWindow(settings = {}, dateStr = null) {
+  if (settings?.windowMode === 'manual') {
+    return settings.window === 'W2' ? 'W2' : 'W1';
+  }
+  const iso = dateStr || new Date().toISOString().slice(0, 10);
+  const m = Number((iso || '').split('-')[1]) || 1;
+  const isAprToSep = m >= 4 && m <= 9;
+  if (settings?.hemisphere === 'south') {
+    return isAprToSep ? 'W1' : 'W2';
+  }
+  return isAprToSep ? 'W2' : 'W1';
+}
+
+export function computeWarmups(workingWeight, { barWeight = 20, step = 2.5 } = {}) {
+  const w = Number(workingWeight);
+  if (!Number.isFinite(w) || w <= barWeight) return [];
+
+  const warmups = [{ weight: barWeight, reps: w <= barWeight + 5 ? 5 : 8 }];
+  const w60 = roundToStep(w * 0.6, step);
+  if (w60 > barWeight && w60 <= w - step) {
+    warmups.push({ weight: w60, reps: 5 });
+  }
+  const prevW = warmups[warmups.length - 1].weight;
+  const w80 = roundToStep(w * 0.8, step);
+  if (w80 > prevW && w80 <= w - step) {
+    warmups.push({ weight: w80, reps: 3 });
+  }
+  return warmups;
+}
+
+export function computePlatesPerSide(
+  totalWeight,
+  { barWeight = 20, plates = [20, 15, 10, 5, 2.5, 1.25, 0.5] } = {}
+) {
+  const total = Number(totalWeight);
+  if (!Number.isFinite(total) || total <= barWeight) return [];
+  let rem = Math.round(((total - barWeight) / 2) * 100) / 100;
+  const out = [];
+  for (const p of plates) {
+    while (rem >= p - 1e-6) {
+      out.push(p);
+      rem = Math.round((rem - p) * 100) / 100;
+    }
+  }
+  return out;
+}
+
+export function evaluateBackupStatus(settings = {}, sessionCount = 0, todayStr = null) {
+  if (!sessionCount || sessionCount <= 0) {
+    return { due: false, tone: '', text: '' };
+  }
+  const sessionsSinceExport = settings?.sessionsSinceExport || 0;
+  const lastExportDate = settings?.lastExportDate || null;
+  if (!lastExportDate) {
+    if (sessionCount >= 3) {
+      return {
+        due: true,
+        tone: 'warn',
+        text: `No backup yet (${sessionCount} sessions) — export JSON or CSV`
+      };
+    }
+    return { due: false, tone: 'info', text: 'Not exported yet' };
+  }
+  const iso = todayStr || new Date().toISOString().slice(0, 10);
+  const toDays = (d) => {
+    const [y, m, day] = d.split('-').map(Number);
+    return Date.UTC(y, m - 1, day) / 86400000;
+  };
+  const daysSince = Math.max(0, Math.round(toDays(iso) - toDays(lastExportDate)));
+  if (daysSince >= 30 || sessionsSinceExport >= 5) {
+    return {
+      due: true,
+      tone: 'warn',
+      text: `Backup due — last export ${daysSince}d ago (${sessionsSinceExport} new sessions)`
+    };
+  }
+  return {
+    due: false,
+    tone: 'ok',
+    text: `Last backup: ${lastExportDate}`
+  };
 }
 
 export function evaluateBodyweightTrend(
@@ -326,8 +419,9 @@ export function recommendNextSession(state, todayStr) {
   };
 }
 
-export function buildSessionTemplate(state, sessionType) {
-  const isW2 = state?.settings?.window === 'W2';
+export function buildSessionTemplate(state, sessionType, dateStr = null) {
+  const activeWin = resolveActiveWindow(state?.settings, dateStr);
+  const isW2 = activeWin === 'W2';
   const lifts = state?.lifts || DEFAULT_STATE.lifts;
 
   const makeBarbellEntry = (key, overrides = {}, allowAutoDeload = false) => {
@@ -341,12 +435,45 @@ export function buildSessionTemplate(state, sessionType) {
       key,
       label: base.label,
       kind: 'barbell',
+      tracksProgression: true,
       isDeload: Boolean(overrides.isDeload ?? autoDeload),
       weight,
       sets,
       targetReps: reps,
       step: base.step || 2.5,
       restSec: autoDeload ? Math.min(120, base.restSec || 120) : base.restSec || 120,
+      loggedReps: new Array(sets).fill(null)
+    };
+  };
+
+  const makePullupsEntry = (overrides = {}, allowAutoDeload = false) => {
+    const base = { ...DEFAULT_STATE.lifts.pullups, ...(lifts.pullups || {}) };
+    const autoDeload = Boolean(allowAutoDeload && !isW2 && (base.failStreak || 0) >= 2);
+    const isDeload = Boolean(overrides.isDeload ?? autoDeload);
+    const sets = overrides.sets ?? (isDeload ? 2 : isW2 ? 2 : base.sets);
+    const reps =
+      overrides.reps ??
+      (isDeload
+        ? base.weight > 0
+          ? 5
+          : Math.max(4, Math.floor(base.reps * 0.7))
+        : isW2
+        ? Math.max(5, Math.min(base.reps, 8))
+        : base.reps);
+    const weight =
+      overrides.weight ??
+      (isDeload && base.weight > 0 ? roundToStep(base.weight * 0.8, 2.5) : base.weight);
+    return {
+      key: 'pullups',
+      label: base.label || 'Pull-ups',
+      kind: 'bodyweight',
+      tracksProgression: overrides.tracksProgression ?? true,
+      isDeload,
+      weight,
+      sets,
+      targetReps: reps,
+      step: base.step || 2.5,
+      restSec: isDeload ? 90 : base.restSec || 120,
       loggedReps: new Array(sets).fill(null)
     };
   };
@@ -363,17 +490,7 @@ export function buildSessionTemplate(state, sessionType) {
           makeBarbellEntry('squat', {}, true),
           makeBarbellEntry('bench', {}, true),
           makeBarbellEntry('ohp', {}, true),
-          {
-            key: 'pullups',
-            label: 'Pull-ups',
-            kind: 'bodyweight',
-            weight: lifts.pullups?.weight ?? 0,
-            sets: 3,
-            targetReps: lifts.pullups?.reps ?? 8,
-            step: 2.5,
-            restSec: 120,
-            loggedReps: [null, null, null]
-          }
+          makePullupsEntry({}, true)
         ],
         showMaxHang: true,
         showRun: true
@@ -390,17 +507,7 @@ export function buildSessionTemplate(state, sessionType) {
           makeBarbellEntry('deadlift', {}, true),
           makeBarbellEntry('ohp', {}, true),
           makeBarbellEntry('bench', {}, true),
-          {
-            key: 'pullups',
-            label: 'Pull-ups',
-            kind: 'bodyweight',
-            weight: lifts.pullups?.weight ?? 0,
-            sets: 3,
-            targetReps: lifts.pullups?.reps ?? 8,
-            step: 2.5,
-            restSec: 120,
-            loggedReps: [null, null, null]
-          }
+          makePullupsEntry({}, true)
         ],
         showMaxHang: true,
         showRun: true
@@ -414,19 +521,9 @@ export function buildSessionTemplate(state, sessionType) {
         isMaintenance: true,
         defaultRun: '5 km easy',
         exercises: [
-          makeBarbellEntry('bench', {}, true),
-          makeBarbellEntry('ohp', {}, true),
-          {
-            key: 'pullups',
-            label: 'Pull-ups',
-            kind: 'bodyweight',
-            weight: lifts.pullups?.weight ?? 0,
-            sets: 3,
-            targetReps: lifts.pullups?.reps ?? 8,
-            step: 2.5,
-            restSec: 120,
-            loggedReps: [null, null, null]
-          }
+          makeBarbellEntry('bench'),
+          makeBarbellEntry('ohp'),
+          makePullupsEntry({ tracksProgression: false })
         ],
         showMaxHang: true,
         showRun: true
@@ -459,17 +556,12 @@ export function buildSessionTemplate(state, sessionType) {
             isDeload: true,
             weight: roundToStep(lifts.ohp.weight * 0.8, 2.5)
           }),
-          {
-            key: 'pullups',
-            label: 'Pull-ups',
-            kind: 'bodyweight',
-            weight: lifts.pullups?.weight ?? 0,
+          makePullupsEntry({
+            isDeload: true,
             sets: 2,
-            targetReps: Math.max(4, Math.floor((lifts.pullups?.reps ?? 8) * 0.7)),
-            step: 2.5,
-            restSec: 90,
-            loggedReps: [null, null]
-          }
+            reps: Math.max(4, Math.floor((lifts.pullups?.reps ?? 6) * 0.7)),
+            weight: (lifts.pullups?.weight ?? 0) > 0 ? roundToStep(lifts.pullups.weight * 0.8, 2.5) : 0
+          })
         ],
         showMaxHang: true,
         showRun: true
@@ -486,17 +578,7 @@ export function buildSessionTemplate(state, sessionType) {
         exercises: [
           makeBarbellEntry('bench', {}, true),
           makeBarbellEntry('ohp', {}, true),
-          {
-            key: 'pullups',
-            label: 'Pull-ups',
-            kind: 'bodyweight',
-            weight: lifts.pullups?.weight ?? 0,
-            sets: 3,
-            targetReps: lifts.pullups?.reps ?? 8,
-            step: 2.5,
-            restSec: 120,
-            loggedReps: [null, null, null]
-          }
+          makePullupsEntry({}, true)
         ],
         showMaxHang: true,
         showRun: true
@@ -510,17 +592,7 @@ export function buildSessionTemplate(state, sessionType) {
         isMaintenance: true,
         defaultRun: '',
         exercises: [
-          {
-            key: 'pullups',
-            label: 'Pull-ups',
-            kind: 'bodyweight',
-            weight: lifts.pullups?.weight ?? 0,
-            sets: 3,
-            targetReps: lifts.pullups?.reps ?? 8,
-            step: 2.5,
-            restSec: 90,
-            loggedReps: [null, null, null]
-          },
+          makePullupsEntry({ tracksProgression: false, restSec: 90 }),
           {
             key: 'pushups',
             label: 'Push-ups',
@@ -574,6 +646,11 @@ export function evaluateLiftProgression(
   const isDeload = Boolean(opts?.isDeload);
   const isMaintenance = Boolean(opts?.isMaintenance);
   const cleanReps = (loggedRepsArray || []).filter((r) => r !== null && r !== undefined);
+  const fmtW = (w) => {
+    const n = Number(w) || 0;
+    if (lift.label === 'Pull-ups') return n === 0 ? 'BW' : `+${n}kg`;
+    return `${n}kg`;
+  };
 
   if (cleanReps.length === 0) {
     return {
@@ -581,8 +658,8 @@ export function evaluateLiftProgression(
       status: isDeload ? 'deload_pending' : 'pending',
       badgeText:
         isDeload && lift.failStreak >= 2
-          ? `Auto-deload (2 misses) — retry ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
-          : `Target: ${lift.sets}x${lift.reps} @ ${lift.weight}kg`
+          ? `Auto-deload (2 misses) — retry ${lift.sets}x${lift.reps} @ ${fmtW(lift.weight)} next`
+          : `Target: ${lift.sets}x${lift.reps} @ ${fmtW(lift.weight)}`
     };
   }
 
@@ -593,20 +670,20 @@ export function evaluateLiftProgression(
       nextLift,
       status: 'deload',
       badgeText: nextLift.postDeloadRetry
-        ? `Auto-deload (2×5 @ 80%) — retry ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
-        : `Deload logged — resume ${lift.sets}x${lift.reps} @ ${lift.weight}kg`
+        ? `Auto-deload (2×5 @ 80%) — retry ${lift.sets}x${lift.reps} @ ${fmtW(lift.weight)} next`
+        : `Deload logged — resume ${lift.sets}x${lift.reps} @ ${fmtW(lift.weight)}`
     };
   }
 
   if (isMaintenance) {
     const w = Number(loggedWeight);
-    if (Number.isFinite(w) && w > 0) {
+    if (Number.isFinite(w) && w >= 0) {
       nextLift.weight = w;
     }
     return {
       nextLift,
       status: 'maintained',
-      badgeText: `Maintained @ ${nextLift.weight}kg (RPE 7–8)`
+      badgeText: `Maintained @ ${fmtW(nextLift.weight)} (RPE 7–8)`
     };
   }
 
@@ -626,7 +703,7 @@ export function evaluateLiftProgression(
       return {
         nextLift,
         status: 'advance_reps',
-        badgeText: `Clean → next: ${nextLift.sets}x${nextLift.reps} @ ${nextLift.weight}kg`
+        badgeText: `Clean → next: ${nextLift.sets}x${nextLift.reps} @ ${fmtW(nextLift.weight)}`
       };
     }
     const step = lift.step || 2.5;
@@ -635,7 +712,7 @@ export function evaluateLiftProgression(
     return {
       nextLift,
       status: 'advance_weight',
-      badgeText: `Top reps hit → next: ${nextLift.sets}x${nextLift.reps} @ ${nextLift.weight}kg`
+      badgeText: `Top reps hit → next: ${nextLift.sets}x${nextLift.reps} @ ${fmtW(nextLift.weight)}`
     };
   }
 
@@ -651,7 +728,7 @@ export function evaluateLiftProgression(
       return {
         nextLift,
         status: 'plateau_4sets',
-        badgeText: `Plateau → drop 10% & move to 4x${nextLift.reps} @ ${nextLift.weight}kg`
+        badgeText: `Plateau → drop 10% & move to 4x${nextLift.reps} @ ${fmtW(nextLift.weight)}`
       };
     }
     // Already at 4 sets: switch block between normal/strength (3-5) and hypertrophy (8-10)
@@ -664,7 +741,7 @@ export function evaluateLiftProgression(
     return {
       nextLift,
       status: 'plateau_block',
-      badgeText: `4-set plateau → switch to ${nextLift.block} 4x${nextLift.minReps}–${nextLift.maxReps} @ ${nextLift.weight}kg`
+      badgeText: `4-set plateau → switch to ${nextLift.block} 4x${nextLift.minReps}–${nextLift.maxReps} @ ${fmtW(nextLift.weight)}`
     };
   }
 
@@ -673,7 +750,7 @@ export function evaluateLiftProgression(
     return {
       nextLift,
       status: 'miss_repeat',
-      badgeText: `Missed — repeat ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
+      badgeText: `Missed — repeat ${lift.sets}x${lift.reps} @ ${fmtW(lift.weight)} next`
     };
   }
 
@@ -681,7 +758,7 @@ export function evaluateLiftProgression(
   return {
     nextLift,
     status: 'miss_deload',
-    badgeText: `2nd miss — take 1-wk deload (2x5 @ ${deloadWeight}kg)`
+    badgeText: `2nd miss — take 1-wk deload (2x5 @ ${fmtW(deloadWeight)})`
   };
 }
 

@@ -760,6 +760,7 @@ body {
 }
 
 .nav-btn {
+  position: relative;
   flex: 1;
   max-width: 140px;
   background: transparent;
@@ -771,6 +772,43 @@ body {
   justify-content: center;
   gap: 2px;
   cursor: pointer;
+}
+
+.nav-dot {
+  position: absolute;
+  top: 8px;
+  right: calc(50% - 18px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.warmup-box {
+  margin-top: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.77rem;
+  color: var(--muted);
+}
+
+.warmup-box summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+}
+
+.warmup-box summary::-webkit-details-marker {
+  display: none;
+}
+
+.warmup-sets {
+  margin-top: 5px;
+  color: var(--cyan);
+  font-weight: 600;
 }
 
 .nav-btn.active {

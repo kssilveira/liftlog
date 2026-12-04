@@ -228,15 +228,27 @@
             <input type="file" id="importJsonInput" accept=".json,application/json" hidden />
           </label>
         </div>
+        <div class="prog-badge mt-10 hidden" id="backupStatusBadge"></div>
       </div>
 
       <div class="card">
-        <h2 class="card-title">Bodyweight Goal</h2>
-        <p class="card-hint">Used for weekly weight-gain / maintenance trend cues (clear to disable).</p>
-        <label class="field mt-10">
-          <span class="field-label">Target Bodyweight (kg)</span>
-          <input type="number" step="0.5" min="30" max="200" inputmode="decimal" id="targetBwInput" class="input" placeholder="80 (blank = off)" />
-        </label>
+        <h2 class="card-title">Goals &amp; Season Window</h2>
+        <p class="card-hint">Controls bodyweight trend cues and automatic Strength / Outdoor switching.</p>
+        <div class="meta-grid mt-10">
+          <label class="field">
+            <span class="field-label">Target Bodyweight (kg)</span>
+            <input type="number" step="0.5" min="30" max="200" inputmode="decimal" id="targetBwInput" class="input" placeholder="80 (blank = off)" />
+          </label>
+          <label class="field">
+            <span class="field-label">Season Window</span>
+            <select id="windowModeSelect" class="input">
+              <option value="auto-north">Auto (North Hem.)</option>
+              <option value="auto-south">Auto (South Hem.)</option>
+              <option value="manual-W1">Manual: W1 Strength</option>
+              <option value="manual-W2">Manual: W2 Outdoor</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       <div class="card">
@@ -292,6 +304,7 @@
     <button type="button" class="nav-btn" data-tab="data">
       <span class="nav-ico">💾</span>
       <span class="nav-lbl">Data</span>
+      <span class="nav-dot hidden" id="dataNavDot"></span>
     </button>
   </nav>
 
