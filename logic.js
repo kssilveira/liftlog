@@ -213,6 +213,105 @@ export function evaluateBodyweightTrend(
   };
 }
 
+export function recommendNextSession(state, todayStr) {
+  const targetDateStr = todayStr || new Date().toISOString().slice(0, 10);
+  const toDays = (iso) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d) / 86400000;
+  };
+  const [ty, tm, td] = targetDateStr.split('-').map(Number);
+  const targetUtc = new Date(Date.UTC(ty, tm - 1, td));
+  const todayDays = targetUtc.getTime() / 86400000;
+  const dow = targetUtc.getUTCDay();
+  const isWeekend = dow === 0 || dow === 6;
+
+  const pastSessions = [...(state?.sessions || [])]
+    .filter((s) => s && s.date && s.date <= targetDateStr)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const lastSession = pastSessions[0] || null;
+  const daysSinceLast = lastSession ? Math.round(todayDays - toDays(lastSession.date)) : null;
+
+  const lastLowerSession =
+    pastSessions.find((s) => {
+      if (s.type === 'thu_deload') return false;
+      const ex = s.exercises || {};
+      return (ex.squat?.weight > 0) || (ex.deadlift?.weight > 0);
+    }) || null;
+
+  const daysSinceLower = lastLowerSession
+    ? Math.round(todayDays - toDays(lastLowerSession.date))
+    : null;
+
+  const hasSq = Boolean(lastLowerSession?.exercises?.squat?.weight > 0);
+  const hasDl = Boolean(lastLowerSession?.exercises?.deadlift?.weight > 0);
+  const lastLowerWasOnlySq = hasSq && !hasDl;
+  const lastLowerWasOnlyDl = hasDl && !hasSq;
+
+  let preferredMain = state?.settings?.nextLower === 'B' ? 'thu_b' : 'thu_a';
+  if (lastLowerWasOnlySq) preferredMain = 'thu_b';
+  else if (lastLowerWasOnlyDl) preferredMain = 'thu_a';
+
+  const lifts = state?.lifts || {};
+  const deloadDueFromFails = ['squat', 'bench', 'ohp', 'deadlift'].some(
+    (k) => (lifts[k]?.failStreak || 0) >= 2
+  );
+
+  if (deloadDueFromFails) {
+    return {
+      sessionType: 'thu_deload',
+      label: 'Deload',
+      reason: '2 consecutive misses — 1-wk deload due',
+      preferredMain
+    };
+  }
+
+  if (lastSession && daysSinceLast >= 14) {
+    return {
+      sessionType: 'thu_deload',
+      label: 'Deload',
+      reason: `${daysSinceLast}d since last lift — ease back in`,
+      preferredMain
+    };
+  }
+
+  if (lastLowerSession && daysSinceLower < 4) {
+    const whenStr = daysSinceLower === 0 ? 'today' : `${daysSinceLower}d ago`;
+    if (isWeekend) {
+      return {
+        sessionType: 'weekend_home',
+        label: 'Home 15m',
+        reason: `Lower trained ${whenStr} · optional home session`,
+        preferredMain
+      };
+    }
+    return {
+      sessionType: 'tue_upper',
+      label: 'Upper',
+      reason: `Lower trained ${whenStr} · keep 4d+ between heavy lower`,
+      preferredMain
+    };
+  }
+
+  const label = preferredMain === 'thu_b' ? 'B · Deadlift' : 'A · Squat';
+  let reason = 'Ready to start';
+  if (lastLowerSession) {
+    const lowerTag = lastLowerWasOnlySq
+      ? 'last Squat'
+      : lastLowerWasOnlyDl
+      ? 'last Deadlift'
+      : 'last lower';
+    reason = `${lowerTag} ${daysSinceLower}d ago`;
+  }
+
+  return {
+    sessionType: preferredMain,
+    label,
+    reason,
+    preferredMain
+  };
+}
+
 export function buildSessionTemplate(state, sessionType) {
   const isW2 = state?.settings?.window === 'W2';
   const lifts = state?.lifts || DEFAULT_STATE.lifts;

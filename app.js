@@ -1,6 +1,7 @@
 import {
   DEFAULT_STATE,
   cloneDefaultState,
+  recommendNextSession,
   buildSessionTemplate,
   evaluateLiftProgression,
   evaluateBodyweightTrend,
@@ -63,7 +64,7 @@ function todayIso() {
 
 let state = loadState();
 let activeTab = 'workout';
-let activeSessionType = state.settings.nextLower === 'B' ? 'thu_b' : 'thu_a';
+let activeSessionType = recommendNextSession(state, todayIso()).sessionType;
 let draft = buildSessionTemplate(state, activeSessionType);
 let chartMetric = 'squat';
 
@@ -96,14 +97,21 @@ function registerServiceWorker() {
   }
 }
 
+function applyRecommendedSession(dateStr = todayIso()) {
+  const rec = recommendNextSession(state, dateStr);
+  activeSessionType = rec.sessionType;
+  draft = buildSessionTemplate(state, activeSessionType);
+  renderWorkoutTab();
+}
+
 function renderHeader() {
   const isW2 = state.settings.window === 'W2';
   const winBtn = $('#windowToggleBtn');
   winBtn.textContent = isW2 ? 'W2 Outdoor' : 'W1 Strength';
   winBtn.classList.toggle('w2', isW2);
 
-  const nextLabel = state.settings.nextLower === 'B' ? 'Session B (Deadlift)' : 'Session A (Squat)';
-  $('#headerSub').textContent = `Next: ${nextLabel}`;
+  const rec = recommendNextSession(state, $('#workoutDateInput')?.value || todayIso());
+  $('#headerSub').textContent = `Suggested: ${rec.label} · ${rec.reason}`;
 }
 
 function renderSessionPills() {
@@ -366,11 +374,9 @@ function saveWorkout() {
   saveState();
 
   // Reset form for next session
-  activeSessionType = state.settings.nextLower === 'B' ? 'thu_b' : 'thu_a';
-  draft = buildSessionTemplate(state, activeSessionType);
   $('#workoutNotesInput').value = '';
   resetHangStopwatch();
-  renderWorkoutTab();
+  applyRecommendedSession($('#workoutDateInput').value || todayIso());
   renderHistoryTab();
   renderDataTab();
   showToast(`Saved ${dateStr}! (${progressionSummary.length ? progressionSummary.join(' · ') : 'Logged'})`);
@@ -774,7 +780,10 @@ function initEvents() {
     renderBwTrendBadge();
     renderExercises();
   });
-  $('#workoutDateInput').addEventListener('change', renderBwTrendBadge);
+  $('#workoutDateInput').addEventListener('change', () => {
+    renderHeader();
+    renderBwTrendBadge();
+  });
   $('#workoutRunInput').addEventListener('input', checkSprintWarning);
 
   $('#targetBwInput').addEventListener('change', () => {
@@ -853,7 +862,7 @@ function initEvents() {
     }
     state.sessions.sort((a, b) => b.date.localeCompare(a.date));
     saveState();
-    renderWorkoutTab();
+    applyRecommendedSession();
     renderHistoryTab();
     showToast(`Imported ${added} sessions (skipped ${skippedFutureCount} future rows)`);
     ev.target.value = '';
@@ -884,8 +893,7 @@ function initEvents() {
       }
       state = parsed;
       saveState();
-      draft = buildSessionTemplate(state, activeSessionType);
-      renderWorkoutTab();
+      applyRecommendedSession();
       renderHistoryTab();
       renderDataTab();
       showToast(`Restored ${state.sessions.length} sessions from JSON`);
@@ -900,9 +908,7 @@ function initEvents() {
     if (!confirm('Are you sure? Export a backup first if you want to keep your logs.')) return;
     state = cloneDefaultState();
     saveState();
-    activeSessionType = 'thu_a';
-    draft = buildSessionTemplate(state, activeSessionType);
-    renderWorkoutTab();
+    applyRecommendedSession();
     renderHistoryTab();
     renderDataTab();
     showToast('All data reset to defaults');
@@ -911,4 +917,4 @@ function initEvents() {
 
 registerServiceWorker();
 initEvents();
-renderWorkoutTab();
+applyRecommendedSession();
