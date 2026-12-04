@@ -253,15 +253,15 @@ export function recommendNextSession(state, todayStr) {
   else if (lastLowerWasOnlyDl) preferredMain = 'thu_a';
 
   const lifts = state?.lifts || {};
-  const deloadDueFromFails = ['squat', 'bench', 'ohp', 'deadlift'].some(
+  const stalledLifts = ['squat', 'bench', 'ohp', 'deadlift'].filter(
     (k) => (lifts[k]?.failStreak || 0) >= 2
   );
 
-  if (deloadDueFromFails) {
+  if (stalledLifts.length >= 2) {
     return {
       sessionType: 'thu_deload',
       label: 'Deload',
-      reason: '2 consecutive misses — 1-wk deload due',
+      reason: '2+ lifts stalled — 1-wk deload due',
       preferredMain
     };
   }
@@ -274,6 +274,19 @@ export function recommendNextSession(state, todayStr) {
       preferredMain
     };
   }
+
+  const singleStalledKey = stalledLifts.length === 1 ? stalledLifts[0] : null;
+  const sessionHasLift = (type, key) => {
+    if (!key) return false;
+    if (type === 'thu_a') return key === 'squat' || key === 'bench' || key === 'ohp';
+    if (type === 'thu_b') return key === 'deadlift' || key === 'bench' || key === 'ohp';
+    if (type === 'tue_upper') return key === 'bench' || key === 'ohp';
+    return false;
+  };
+  const deloadSuffix = (type) =>
+    singleStalledKey && sessionHasLift(type, singleStalledKey)
+      ? ` · ${lifts[singleStalledKey].label} deload`
+      : '';
 
   if (lastLowerSession && daysSinceLower < 4) {
     const whenStr = daysSinceLower === 0 ? 'today' : `${daysSinceLower}d ago`;
@@ -288,7 +301,7 @@ export function recommendNextSession(state, todayStr) {
     return {
       sessionType: 'tue_upper',
       label: 'Upper',
-      reason: `Lower trained ${whenStr} · keep 4d+ between heavy lower`,
+      reason: `Lower trained ${whenStr} · keep 4d+ between heavy lower${deloadSuffix('tue_upper')}`,
       preferredMain
     };
   }
@@ -303,6 +316,7 @@ export function recommendNextSession(state, todayStr) {
       : 'last lower';
     reason = `${lowerTag} ${daysSinceLower}d ago`;
   }
+  reason += deloadSuffix(preferredMain);
 
   return {
     sessionType: preferredMain,
@@ -316,20 +330,23 @@ export function buildSessionTemplate(state, sessionType) {
   const isW2 = state?.settings?.window === 'W2';
   const lifts = state?.lifts || DEFAULT_STATE.lifts;
 
-  const makeBarbellEntry = (key, overrides = {}) => {
+  const makeBarbellEntry = (key, overrides = {}, allowAutoDeload = false) => {
     const base = lifts[key];
-    const sets = overrides.sets ?? (isW2 ? 2 : base.sets);
-    const reps = overrides.reps ?? (isW2 ? 5 : base.reps);
-    const weight = overrides.weight ?? base.weight;
+    const autoDeload = Boolean(allowAutoDeload && !isW2 && (base.failStreak || 0) >= 2);
+    const sets = overrides.sets ?? (autoDeload ? 2 : isW2 ? 2 : base.sets);
+    const reps = overrides.reps ?? (autoDeload ? 5 : isW2 ? 5 : base.reps);
+    const weight =
+      overrides.weight ?? (autoDeload ? roundToStep(base.weight * 0.8, 2.5) : base.weight);
     return {
       key,
       label: base.label,
       kind: 'barbell',
+      isDeload: Boolean(overrides.isDeload ?? autoDeload),
       weight,
       sets,
       targetReps: reps,
       step: base.step || 2.5,
-      restSec: base.restSec || 120,
+      restSec: autoDeload ? Math.min(120, base.restSec || 120) : base.restSec || 120,
       loggedReps: new Array(sets).fill(null)
     };
   };
@@ -343,9 +360,9 @@ export function buildSessionTemplate(state, sessionType) {
         isMaintenance: isW2,
         defaultRun: isW2 ? '10 km steady' : '5 km easy',
         exercises: [
-          makeBarbellEntry('squat'),
-          makeBarbellEntry('bench'),
-          makeBarbellEntry('ohp'),
+          makeBarbellEntry('squat', {}, true),
+          makeBarbellEntry('bench', {}, true),
+          makeBarbellEntry('ohp', {}, true),
           {
             key: 'pullups',
             label: 'Pull-ups',
@@ -370,9 +387,9 @@ export function buildSessionTemplate(state, sessionType) {
         isMaintenance: isW2,
         defaultRun: isW2 ? '10 km steady' : '5 km easy',
         exercises: [
-          makeBarbellEntry('deadlift'),
-          makeBarbellEntry('ohp'),
-          makeBarbellEntry('bench'),
+          makeBarbellEntry('deadlift', {}, true),
+          makeBarbellEntry('ohp', {}, true),
+          makeBarbellEntry('bench', {}, true),
           {
             key: 'pullups',
             label: 'Pull-ups',
@@ -397,8 +414,8 @@ export function buildSessionTemplate(state, sessionType) {
         isMaintenance: true,
         defaultRun: '5 km easy',
         exercises: [
-          makeBarbellEntry('bench'),
-          makeBarbellEntry('ohp'),
+          makeBarbellEntry('bench', {}, true),
+          makeBarbellEntry('ohp', {}, true),
           {
             key: 'pullups',
             label: 'Pull-ups',
@@ -427,16 +444,19 @@ export function buildSessionTemplate(state, sessionType) {
           makeBarbellEntry(activeLower, {
             sets: 2,
             reps: 5,
+            isDeload: true,
             weight: roundToStep(lifts[activeLower].weight * 0.8, 2.5)
           }),
           makeBarbellEntry('bench', {
             sets: 2,
             reps: 5,
+            isDeload: true,
             weight: roundToStep(lifts.bench.weight * 0.8, 2.5)
           }),
           makeBarbellEntry('ohp', {
             sets: 2,
             reps: 5,
+            isDeload: true,
             weight: roundToStep(lifts.ohp.weight * 0.8, 2.5)
           }),
           {
@@ -464,8 +484,8 @@ export function buildSessionTemplate(state, sessionType) {
         isMaintenance: isW2,
         defaultRun: isW2 ? '5 km hill/easy' : '5 km easy',
         exercises: [
-          makeBarbellEntry('bench'),
-          makeBarbellEntry('ohp'),
+          makeBarbellEntry('bench', {}, true),
+          makeBarbellEntry('ohp', {}, true),
           {
             key: 'pullups',
             label: 'Pull-ups',
@@ -558,8 +578,11 @@ export function evaluateLiftProgression(
   if (cleanReps.length === 0) {
     return {
       nextLift,
-      status: 'pending',
-      badgeText: `Target: ${lift.sets}x${lift.reps} @ ${lift.weight}kg`
+      status: isDeload ? 'deload_pending' : 'pending',
+      badgeText:
+        isDeload && lift.failStreak >= 2
+          ? `Auto-deload (2 misses) — retry ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
+          : `Target: ${lift.sets}x${lift.reps} @ ${lift.weight}kg`
     };
   }
 
@@ -570,7 +593,7 @@ export function evaluateLiftProgression(
       nextLift,
       status: 'deload',
       badgeText: nextLift.postDeloadRetry
-        ? `Deload logged — retry ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
+        ? `Auto-deload (2×5 @ 80%) — retry ${lift.sets}x${lift.reps} @ ${lift.weight}kg next`
         : `Deload logged — resume ${lift.sets}x${lift.reps} @ ${lift.weight}kg`
     };
   }

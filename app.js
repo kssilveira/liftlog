@@ -152,10 +152,13 @@ function renderExercises() {
     const bwPct = bw && ex.weight > 0 ? `${Math.round((ex.weight / bw) * 100)}% BW` : '';
     const head = document.createElement('div');
     head.className = 'ex-head';
+    const targetPrefix = ex.isDeload && !draft.isDeload
+      ? `Auto-deload: ${ex.sets}×${ex.targetReps} @ 80%`
+      : `Target: ${ex.sets}×${ex.targetReps}${ex.kind === 'timed' ? 's' : ''}`;
     head.innerHTML = `
       <div>
         <h3 class="ex-title">${ex.label}</h3>
-        <div class="ex-target">Target: ${ex.sets}×${ex.targetReps}${ex.kind === 'timed' ? 's' : ''} · Rest ${Math.floor(ex.restSec / 60)}:${String(ex.restSec % 60).padStart(2, '0')}</div>
+        <div class="ex-target">${targetPrefix} · Rest ${Math.floor(ex.restSec / 60)}:${String(ex.restSec % 60).padStart(2, '0')}</div>
       </div>
       ${bwPct ? `<span class="bw-pill">${bwPct}</span>` : ''}
     `;
@@ -219,7 +222,10 @@ function renderExercises() {
         state.lifts[ex.key],
         ex.weight,
         ex.loggedReps,
-        { isDeload: draft.isDeload, isMaintenance: draft.isMaintenance }
+        {
+          isDeload: Boolean(draft.isDeload || ex.isDeload),
+          isMaintenance: Boolean(draft.isMaintenance && !ex.isDeload)
+        }
       );
       const badge = document.createElement('div');
       const tone =
@@ -227,7 +233,7 @@ function renderExercises() {
           ? 'ok'
           : evalRes.status.startsWith('miss') || evalRes.status.startsWith('plateau')
           ? 'warn'
-          : evalRes.status === 'deload'
+          : evalRes.status === 'deload' || evalRes.status === 'deload_pending'
           ? 'info'
           : '';
       badge.className = `prog-badge ${tone}`;
@@ -340,7 +346,10 @@ function saveWorkout() {
         state.lifts[ex.key],
         ex.weight,
         ex.loggedReps,
-        { isDeload: draft.isDeload, isMaintenance: draft.isMaintenance }
+        {
+          isDeload: Boolean(draft.isDeload || ex.isDeload),
+          isMaintenance: Boolean(draft.isMaintenance && !ex.isDeload)
+        }
       );
       state.lifts[ex.key] = res.nextLift;
       progressionSummary.push(`${ex.label}: ${res.status}`);
