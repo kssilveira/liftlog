@@ -108,27 +108,39 @@ body {
 }
 
 /* Pills */
-.pill-scroll {
-  display: flex;
+.pill-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 10px;
-  scrollbar-width: none;
+  margin-bottom: 12px;
 }
 
-.pill-scroll::-webkit-scrollbar {
-  display: none;
+.pill-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 350px) {
+  .pill-grid-5 {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 .pill-btn {
-  flex: 0 0 auto;
-  padding: 8px 13px;
+  width: 100%;
+  padding: 9px 6px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--muted);
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 

@@ -12,11 +12,11 @@ import {
 const STORAGE_KEY = 'liftlog_state_v1';
 
 const SESSION_TYPES = [
-  { id: 'thu_a', label: 'Session A (Squat)' },
-  { id: 'thu_b', label: 'Session B (Deadlift)' },
+  { id: 'thu_a', label: 'A · Squat' },
+  { id: 'thu_b', label: 'B · Deadlift' },
+  { id: 'tue_upper', label: 'Upper' },
   { id: 'thu_recov', label: 'Recovery' },
   { id: 'thu_deload', label: 'Deload' },
-  { id: 'tue_upper', label: 'Upper Day' },
   { id: 'weekend_home', label: 'Home 15m' }
 ];
 
@@ -25,7 +25,7 @@ const CHART_METRICS = [
   { id: 'bench', label: 'Bench' },
   { id: 'ohp', label: 'OHP' },
   { id: 'deadlift', label: 'Deadlift' },
-  { id: 'bodyweight', label: 'Bodyweight' }
+  { id: 'bodyweight', label: 'BW' }
 ];
 
 function loadState() {
