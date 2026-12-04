@@ -9,12 +9,12 @@ Zero-dependency, offline-first PWA for hybrid strength + running tracking, hoste
 ## Features
 
 - **2×6-Month Hybrid Structure:**
-  - **Window 1 (Oct 1 – Mar 31):** Straight-set strength ladders (`3×5 → 3×8` Squat/Bench, `3×4 → 3×6` Deadlift, `3×6 → 3×10` OHP) alternating Squat (Week A) and Deadlift (Week B) so lower-back fatigue never stacks.
+  - **Window 1 (Oct 1 – Mar 31):** Straight-set strength ladders (`3×5 → 3×8` Squat/Bench, `3×4 → 3×6` Deadlift, `3×6 → 3×10` OHP) alternating Squat (Week A) and Deadlift (Week B) so recovery stays high.
   - **Window 2 (Apr 1 – Sep 30):** `2×5 @ RPE 7–8` strength maintenance alongside outdoor 10K build.
-- **Extra Session Presets:** Back Recovery, 1-Week Deload (`2×5 @ 80%`), Missed-Tuesday Upper-Only, and Weekend 15-min Home Session (Pull-ups, Push-ups, Split Squats, Side Planks).
+- **Extra Session Presets:** Upper Recovery, 1-Week Deload (`2×5 @ 80%`), Tuesday Upper-Only, and Weekend 15-min Home Session (Pull-ups, Push-ups, Split Squats, Side Planks).
 - **Auto-Progression State Machine:** Advances reps, adds weight at the top of the ladder, warns after 2 consecutive misses to deload, and shifts to `-10%` / `4 sets` on a post-deload plateau.
 - **Built-in Rest Timer & Max Hang Stopwatch:** Timestamp-based countdown (survives screen lock), Web Audio chime + vibration, and one-tap set logging.
-- **Offline Training Guide Tab:** Built-in reference for the 2×6-month schedule, Tuesday Body Pump tweaks, 1–2 RIR calibration, squat-depth & lower-back safety checks, weekend 15-min home workout, and 3-meal nutrition portions.
+- **Offline Training Guide Tab:** Built-in reference for the 2×6-month schedule, 1–2 RIR calibration, squat-depth & running ramp cues, weekend 15-min home workout, and 3-meal nutrition portions.
 - **History & Charts:** Inline SVG progress charts (Squat, Bench, OHP, Deadlift, Bodyweight) and estimated 1RM.
 - **CSV & JSON Import/Export:** Import your existing Google Sheets CSV locally without storing personal data in this public repo.
 

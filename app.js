@@ -288,7 +288,7 @@ function buildSxRString() {
     const o = exMap.ohp;
     return `W1 Recov: Bn${b.sets}x${b.targetReps} Sh${o.sets}x${o.targetReps}`;
   }
-  if (draft.type === 'tue_upper') return 'Tue Upper (Missed Pump)';
+  if (draft.type === 'tue_upper') return 'Tue Upper';
   if (draft.type === 'weekend_home') return 'Weekend Home 15m';
 
   const prefix = state.settings.window === 'W2' ? 'W2' : 'W1';

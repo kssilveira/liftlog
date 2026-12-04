@@ -293,7 +293,7 @@ export function buildSessionTemplate(state, sessionType) {
     case 'thu_recov':
       return {
         type: 'thu_recov',
-        title: 'Thu Back Recovery',
+        title: 'Thu Recovery (Upper)',
         isDeload: false,
         isMaintenance: true,
         defaultRun: '5km @ 10kmh easy',
@@ -360,7 +360,7 @@ export function buildSessionTemplate(state, sessionType) {
     case 'tue_upper':
       return {
         type: 'tue_upper',
-        title: 'Tue Upper (Missed Pump)',
+        title: 'Tue Upper',
         isDeload: false,
         isMaintenance: isW2,
         defaultRun: isW2 ? '5km hill/easy (no sprint)' : '5km @ 10kmh easy',

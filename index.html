@@ -71,7 +71,7 @@
         <div class="row-between">
           <div>
             <h2 class="card-title">Max Hang</h2>
-            <p class="card-hint">1 set spinal decompression after pull-ups</p>
+            <p class="card-hint">1 set grip &amp; shoulder hang after pull-ups</p>
           </div>
           <div class="hang-readout" id="hangDisplay">00:00</div>
         </div>
@@ -88,11 +88,11 @@
           <input type="text" id="workoutRunInput" class="input" placeholder="5km @ 10kmh easy" />
         </label>
         <div class="alert-amber hidden" id="sprintWarning">
-          Avoid 20 km/h sprints &amp; all-out final kicks — both past lower-back flare-ups happened right after max-speed sprints.
+          Avoid max-speed sprints &amp; all-out final kicks right after heavy lifting — keep post-lift runs smooth and controlled.
         </div>
         <label class="field mt-10">
           <span class="field-label">Session Notes</span>
-          <input type="text" id="workoutNotesInput" class="input" placeholder="How did back &amp; bar speed feel?" />
+          <input type="text" id="workoutNotesInput" class="input" placeholder="Bar speed, energy, notes..." />
         </label>
       </div>
 
@@ -122,37 +122,25 @@
     <section class="tab-panel" id="tab-guide" aria-label="Training Guide">
       <div class="guide-stack">
         <details class="card guide-card" open>
-          <summary class="guide-summary">Annual 2×6-Month Zurich Schedule</summary>
+          <summary class="guide-summary">Annual 2×6-Month Hybrid Schedule</summary>
           <div class="guide-body">
             <ul>
               <li><strong>Window 1 (Oct 1 – Mar 31, Indoor / Strength):</strong> Build strength &amp; lean mass (<code>76 → 79–80 kg</code>) with fixed-rep straight sets (<code>3×5 → 3×8</code>) + easy <code>5 km</code> runs.</li>
-              <li><strong>Window 2 (Apr 1 – Sep 30, Zurich Outdoor 10K):</strong> Ramp running smoothly to <code>10 km @ 5:00/km</code> (Tue 5 km hill + Thu 10 km flat). Hold winter weights with <code>2×5 @ RPE 7–8</code> maintenance and keep BW <code>78–80 kg</code>.</li>
-              <li><strong>Every Oct 1:</strong> Switch back to Window 1 starting ~2.5–5 kg heavier than the previous winter — zero injury resets.</li>
+              <li><strong>Window 2 (Apr 1 – Sep 30, Outdoor 10K):</strong> Ramp running smoothly to <code>10 km @ 5:00/km</code> (Tue 5 km hill + Thu 10 km flat). Hold winter weights with <code>2×5 @ RPE 7–8</code> maintenance and keep BW <code>78–80 kg</code>.</li>
+              <li><strong>Every Oct 1:</strong> Switch back to Window 1 starting ~2.5–5 kg heavier than the previous winter.</li>
             </ul>
           </div>
         </details>
 
         <details class="card guide-card">
-          <summary class="guide-summary">Tuesday Body Pump (Tweaks &amp; Missed-Day Rule)</summary>
+          <summary class="guide-summary">Tuesday &amp; Thursday Order &amp; Rest Times</summary>
           <div class="guide-body">
             <ul>
-              <li><strong>Back track:</strong> Use <code>3.7 kg</code> (or <code>2.5 kg</code> during back recovery). Pick <strong>more shoulder presses</strong> and <strong>fewer bent-over deadrows</strong>; ribs down, glutes tight.</li>
-              <li><strong>Squat track:</strong> Use <code>2.5 kg</code> and stop right at <strong>parallel</strong> (no bottom pelvic tuck).</li>
-              <li><strong>Lunge track:</strong> <strong>No bar on back</strong> — bodyweight lunges or hold 1 light plate at chest (goblet).</li>
-              <li><strong>Run after Body Pump:</strong> Easy <code>5 km @ 10 km/h</code> in winter; gradual <code>5 km</code> uphill in summer (NO 20 km/h sprint).</li>
-              <li><strong>If you miss Tuesday Body Pump:</strong> Use <strong>Tue Upper</strong> preset (Bench + OHP + Pull-ups + Max Hang + easy 5 km). <strong>NEVER Squat or Deadlift on Tuesday.</strong></li>
-            </ul>
-          </div>
-        </details>
-
-        <details class="card guide-card">
-          <summary class="guide-summary">Thursday Exact Order &amp; Rest Times</summary>
-          <div class="guide-body">
-            <ul>
-              <li><strong>Always Lift FIRST, Run SECOND.</strong> Never Squat and Deadlift on the same day.</li>
+              <li><strong>Tuesday (Upper + Run):</strong> Use <strong>Tue Upper</strong> (Bench + OHP + Pull-ups + Max Hang + easy <code>5 km</code>) — keeps 7 full days between heavy lower-body barbell sessions.</li>
+              <li><strong>Thursday (Lift FIRST, Run SECOND):</strong> Never Squat and Deadlift on the same day.</li>
               <li><strong>Week A:</strong> Squat → Bench → OHP → Pull-ups (3 sets) → 1 Max Hang → Run.</li>
               <li><strong>Week B:</strong> Deadlift (trap bar if available) → OHP → Bench → Pull-ups (3 sets) → 1 Max Hang → Run.</li>
-              <li><strong>Barbell Row:</strong> Dropped permanently to protect your lower back.</li>
+              <li><strong>Barbell Row:</strong> Replaced by Pull-ups to keep sessions short and reduce cumulative fatigue.</li>
               <li><strong>Rest:</strong> <code>2:30–3:00</code> between Squat/Deadlift sets; <code>2:00</code> between Bench/OHP/Pull-up sets.</li>
             </ul>
           </div>
@@ -167,7 +155,7 @@
               <li><strong>Deadlift:</strong> <code>3×4 → 3×5 → 3×6</code> → add <code>+2.5 kg</code> (or +5 kg if crisp), reset to <code>3×4</code>.</li>
               <li><strong>OHP:</strong> <code>3×6 → 3×7 → 3×8 → 3×9 → 3×10</code> → add <code>+2.5 kg</code>, reset to <code>3×6</code> (or <code>3×5 → 3×8</code> with 1 kg microplates).</li>
               <li><strong>1st miss:</strong> Repeat exact same weight &amp; reps next time.</li>
-              <li><strong>2nd miss in a row (or tight back):</strong> Take a 1-week deload (<code>2×5 @ 80%</code>), then retry once.</li>
+              <li><strong>2nd miss in a row (or high fatigue):</strong> Take a 1-week deload (<code>2×5 @ 80%</code>), then retry once.</li>
               <li><strong>Fail again after deload:</strong> Drop weight <code>10%</code> and move to <strong>4 sets</strong> (<code>4×5 → 4×8</code>). If 4 sets later stalls, alternate 6–8 week blocks of <code>4×8–10</code> and <code>4×3–5</code>.</li>
             </ul>
           </div>
@@ -186,14 +174,13 @@
         </details>
 
         <details class="card guide-card">
-          <summary class="guide-summary">Squat Depth, Back Safety &amp; Sprints</summary>
+          <summary class="guide-summary">Technique, Squat Depth &amp; Running Ramp</summary>
           <div class="guide-body">
             <ul>
-              <li><strong>No 20 km/h sprints:</strong> Both past back flare-ups happened right after <code>0.5 km @ 20 km/h</code> sprints. Finish outdoor runs smoothly (~85% effort, no final all-out kick).</li>
+              <li><strong>Smooth finishes on runs:</strong> Avoid max-speed sprints right after lifting; finish runs smoothly (~85% effort, even pacing).</li>
               <li><strong>Squat depth check:</strong> Hip crease level with top of knee (parallel) with a flat lower back and zero butt wink. Film side-view with tucked shirt or test at home with a broomstick (head / upper back / tailbone).</li>
               <li><strong>Fix rounding:</strong> Put <code>1.25 kg</code> plates under heels, widen stance slightly, toes out ~25–30°.</li>
               <li><strong>April outdoor ramp:</strong> Increase running gradually <code>5 → 7 → 8 → 8.5 → 9 → 10 km</code> over 4–5 weeks.</li>
-              <li><strong>Red flag:</strong> If lower-back pain radiates into glute/leg or causes numbness/tingling, stop axial lifts and see a sports physio.</li>
             </ul>
           </div>
         </details>
@@ -202,7 +189,7 @@
           <summary class="guide-summary">Weekend 15-Min Home Workout</summary>
           <div class="guide-body">
             <ul>
-              <li><strong>Weekends (Sat OR Sun, not both):</strong> Rest by default; only do group classes if 100% fresh, OR run the 15-min Home Session:</li>
+              <li><strong>Weekends (Sat OR Sun, not both):</strong> Rest by default; only add extra sessions if fresh, OR run the 15-min Home Session:</li>
               <li><strong>Home Session:</strong> Pull-ups <code>3 sets</code> (1–2 RIR) + Push-ups <code>3 sets</code> (1–2 RIR) + Split squats / reverse lunges <code>2–3×10/leg</code> (<strong>NO jumping squats</strong>) + optional Side planks <code>2×30–45s/side</code>.</li>
               <li><strong>Home rest:</strong> <code>90–120s</code> straight sets (or rotate Pull-ups → Push-ups → Split squats with <code>45–60s</code> between moves).</li>
             </ul>
@@ -213,10 +200,10 @@
           <summary class="guide-summary">Nutrition, Breakfast &amp; 3-Meal Portions (76 → 79–80 kg)</summary>
           <div class="guide-body">
             <ul>
-              <li><strong>Daily target (180 cm lean):</strong> <code>~2,600–2,800 kcal/day</code>, <code>140–155 g protein/day</code> (<code>~45–50 g</code> across 3 meals) for slow winter gain (<code>+0.2 kg/wk</code>).</li>
-              <li><strong>Eat breakfast daily in Window 1:</strong> Muscle &amp; back repair peak 24–48h post-session — do not fast on Friday morning after Thursday lifting or Wednesday after Body Pump.</li>
-              <li><strong>Breakfast template:</strong> <code>4 eggs + 2 slices whole-grain bread + 1 fruit</code> (~615 kcal, ~34 g protein) — add <code>150–200 g skyr / Magerquark / cottage cheese</code> to hit ~50 g protein.</li>
-              <li><strong>Lunch &amp; Dinner:</strong> <code>180–220 g</code> lean protein (or <code>5 eggs</code> / <code>250 g quark or cottage cheese</code>) + <code>2–3 slices bread</code> (or rice/pasta/potatoes) + <code>1 fruit</code> &amp; veggies.</li>
+              <li><strong>Daily target:</strong> <code>~2,600–2,800 kcal/day</code>, <code>140–155 g protein/day</code> (<code>~45–50 g</code> across 3 meals) for slow gain (<code>+0.2 kg/wk</code>).</li>
+              <li><strong>Eat breakfast daily in Window 1:</strong> Muscle recovery peaks 24–48h post-session — avoid fasting on the morning after lifting.</li>
+              <li><strong>Breakfast template:</strong> <code>4 eggs + 2 slices whole-grain bread + 1 fruit + 1 glass milk</code> (~740 kcal, ~43 g protein).</li>
+              <li><strong>Lunch &amp; Dinner:</strong> <code>180–220 g</code> lean protein (chicken, beef, fish, tofu, or <code>5 eggs</code>) + <code>2–3 slices bread</code> (or rice/pasta/potatoes) + <code>1 fruit</code> &amp; veggies.</li>
               <li><strong>Thursday weigh-in self-adjust:</strong> Flat for 2 weeks → add <code>+1 slice bread</code> or <code>1 glass milk</code>/day; gaining <code>&gt;0.3 kg/wk</code> → trim <code>1 slice bread</code> or <code>1 glass milk</code>/day. In summer, eat extra carbs on run days so BW stays <code>78–80 kg</code>.</li>
             </ul>
           </div>
