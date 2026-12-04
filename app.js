@@ -12,12 +12,12 @@ import {
 const STORAGE_KEY = 'liftlog_state_v1';
 
 const SESSION_TYPES = [
-  { id: 'thu_a', label: 'Thu A (Squat)' },
-  { id: 'thu_b', label: 'Thu B (Deadlift)' },
+  { id: 'thu_a', label: 'Session A (Squat)' },
+  { id: 'thu_b', label: 'Session B (Deadlift)' },
   { id: 'thu_recov', label: 'Recovery' },
   { id: 'thu_deload', label: 'Deload' },
-  { id: 'tue_upper', label: 'Tue Upper' },
-  { id: 'weekend_home', label: 'Weekend Home' }
+  { id: 'tue_upper', label: 'Upper Day' },
+  { id: 'weekend_home', label: 'Home 15m' }
 ];
 
 const CHART_METRICS = [
@@ -102,7 +102,7 @@ function renderHeader() {
   winBtn.textContent = isW2 ? 'W2 Outdoor' : 'W1 Strength';
   winBtn.classList.toggle('w2', isW2);
 
-  const nextLabel = state.settings.nextLower === 'B' ? 'Thu B (Deadlift)' : 'Thu A (Squat)';
+  const nextLabel = state.settings.nextLower === 'B' ? 'Session B (Deadlift)' : 'Session A (Squat)';
   $('#headerSub').textContent = `Next: ${nextLabel}`;
 }
 
@@ -263,7 +263,7 @@ function renderWorkoutTab() {
 
   const bwInput = $('#workoutBwInput');
   const latestBw = getLatestBodyweight();
-  bwInput.placeholder = latestBw ? String(latestBw) : '76.1';
+  bwInput.placeholder = latestBw ? String(latestBw) : '75.0';
 
   $('#maxHangCard').classList.toggle('hidden', !draft.showMaxHang);
   $('#runFieldWrap').classList.toggle('hidden', !draft.showRun);
@@ -288,8 +288,8 @@ function buildSxRString() {
     const o = exMap.ohp;
     return `W1 Recov: Bn${b.sets}x${b.targetReps} Sh${o.sets}x${o.targetReps}`;
   }
-  if (draft.type === 'tue_upper') return 'Tue Upper';
-  if (draft.type === 'weekend_home') return 'Weekend Home 15m';
+  if (draft.type === 'tue_upper') return 'Upper Day';
+  if (draft.type === 'weekend_home') return 'Home 15m';
 
   const prefix = state.settings.window === 'W2' ? 'W2' : 'W1';
   if (draft.type === 'thu_a') {
@@ -754,8 +754,8 @@ function initEvents() {
     renderWorkoutTab();
     showToast(
       state.settings.window === 'W2'
-        ? 'Switched to Window 2 (Apr–Sep 2x5 maintenance)'
-        : 'Switched to Window 1 (Oct–Mar 3x5→3x8 strength)'
+        ? 'Switched to Window 2 (Outdoor 2x5 maintenance)'
+        : 'Switched to Window 1 (Strength 3x5→3x8)'
     );
   });
 

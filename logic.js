@@ -239,10 +239,10 @@ export function buildSessionTemplate(state, sessionType) {
     case 'thu_a':
       return {
         type: 'thu_a',
-        title: isW2 ? 'Thu A (W2 Maint)' : 'Thu A (Squat)',
+        title: isW2 ? 'Session A (W2 Maint)' : 'Session A (Squat)',
         isDeload: false,
         isMaintenance: isW2,
-        defaultRun: isW2 ? '10km flat easy-steady' : '5km @ 10kmh easy',
+        defaultRun: isW2 ? '10 km steady' : '5 km easy',
         exercises: [
           makeBarbellEntry('squat'),
           makeBarbellEntry('bench'),
@@ -266,10 +266,10 @@ export function buildSessionTemplate(state, sessionType) {
     case 'thu_b':
       return {
         type: 'thu_b',
-        title: isW2 ? 'Thu B (W2 Maint)' : 'Thu B (Deadlift)',
+        title: isW2 ? 'Session B (W2 Maint)' : 'Session B (Deadlift)',
         isDeload: false,
         isMaintenance: isW2,
-        defaultRun: isW2 ? '10km flat easy-steady' : '5km @ 10kmh easy',
+        defaultRun: isW2 ? '10 km steady' : '5 km easy',
         exercises: [
           makeBarbellEntry('deadlift'),
           makeBarbellEntry('ohp'),
@@ -293,10 +293,10 @@ export function buildSessionTemplate(state, sessionType) {
     case 'thu_recov':
       return {
         type: 'thu_recov',
-        title: 'Thu Recovery (Upper)',
+        title: 'Recovery (Upper)',
         isDeload: false,
         isMaintenance: true,
-        defaultRun: '5km @ 10kmh easy',
+        defaultRun: '5 km easy',
         exercises: [
           makeBarbellEntry('bench'),
           makeBarbellEntry('ohp'),
@@ -320,10 +320,10 @@ export function buildSessionTemplate(state, sessionType) {
       const activeLower = state?.settings?.nextLower === 'B' ? 'deadlift' : 'squat';
       return {
         type: 'thu_deload',
-        title: 'Thu 1-Wk Deload (2x5 @80%)',
+        title: 'Deload (2x5 @80%)',
         isDeload: true,
         isMaintenance: false,
-        defaultRun: isW2 ? '6-8km outdoor easy' : '5km @ 10kmh easy',
+        defaultRun: isW2 ? '6-8 km easy' : '5 km easy',
         exercises: [
           makeBarbellEntry(activeLower, {
             sets: 2,
@@ -360,10 +360,10 @@ export function buildSessionTemplate(state, sessionType) {
     case 'tue_upper':
       return {
         type: 'tue_upper',
-        title: 'Tue Upper',
+        title: 'Upper Day',
         isDeload: false,
         isMaintenance: isW2,
-        defaultRun: isW2 ? '5km hill/easy (no sprint)' : '5km @ 10kmh easy',
+        defaultRun: isW2 ? '5 km hill/easy' : '5 km easy',
         exercises: [
           makeBarbellEntry('bench'),
           makeBarbellEntry('ohp'),
@@ -386,7 +386,7 @@ export function buildSessionTemplate(state, sessionType) {
     case 'weekend_home':
       return {
         type: 'weekend_home',
-        title: 'Weekend Home (15 min)',
+        title: 'Home Session (15 min)',
         isDeload: false,
         isMaintenance: true,
         defaultRun: '',
