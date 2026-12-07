@@ -842,3 +842,23 @@ body {
   text-align: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
+
+.app-footer {
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 12px 0 4px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.app-footer a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.app-footer a:hover {
+  color: var(--text);
+}

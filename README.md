@@ -22,10 +22,6 @@ Zero-dependency, offline-first PWA for hybrid strength + running tracking, hoste
 
 This repository contains **only app code**. All workout logs and personal bodyweight data live strictly in your device's `localStorage`. Use **Data → Export JSON / Export CSV** regularly for backups.
 
-## Fork / Self-Host
-
-To host your own copy, fork this repository, go to **Settings → Pages**, and set **Source** to **Deploy from a branch** (`main` / `/ (root)`).
-
 ## Install as a PWA
 
 - **Android (Chrome):** Open `https://kssilveira.github.io/liftlog/`, tap `⋮` → **Install app** (or **Add to Home screen**).
