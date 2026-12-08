@@ -700,6 +700,27 @@ body {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
+.rest-timer-bar.alarming {
+  border-color: rgba(248, 113, 113, 0.85);
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.25), 0 10px 30px rgba(0, 0, 0, 0.55);
+  animation: restAlarmPulse 1.2s ease-in-out infinite;
+}
+
+.rest-timer-bar.alarming .rest-clock {
+  color: #f87171;
+}
+
+@keyframes restAlarmPulse {
+  0%, 100% {
+    border-color: rgba(248, 113, 113, 0.85);
+    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.25), 0 10px 30px rgba(0, 0, 0, 0.55);
+  }
+  50% {
+    border-color: rgba(248, 113, 113, 0.45);
+    box-shadow: 0 0 0 4px rgba(248, 113, 113, 0.4), 0 10px 30px rgba(0, 0, 0, 0.55);
+  }
+}
+
 .rest-top {
   display: flex;
   justify-content: space-between;
@@ -723,6 +744,23 @@ body {
 .rest-actions {
   display: flex;
   gap: 6px;
+}
+
+.chip-btn.btn-stop {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.7);
+  color: #fecaca;
+  font-weight: 800;
+}
+
+.chip-btn.notif-on {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: var(--accent);
+}
+
+.chip-btn.notif-off {
+  opacity: 0.55;
 }
 
 .rest-presets {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'liftlog-v14';
+const CACHE_NAME = 'liftlog-v15';
 const ASSETS = [
   './',
   './index.html',
@@ -58,4 +58,50 @@ self.addEventListener('fetch', (event) => {
         });
     })
   );
+});
+
+async function notifyClients(message) {
+  const clientsList = await self.clients.matchAll({
+    type: 'window',
+    includeUncontrolled: true
+  });
+  for (const client of clientsList) {
+    client.postMessage(message);
+  }
+}
+
+self.addEventListener('notificationclick', (event) => {
+  const action = event.action || '';
+  const phase = event.notification.data?.phase || '';
+  event.notification.close();
+
+  event.waitUntil((async () => {
+    if (action === 'stop' || action === 'dismiss' || action === 'add30' || action === 'resume') {
+      await notifyClients({ type: 'REST_TIMER_ACTION', action });
+      return;
+    }
+
+    if (phase === 'alarm') {
+      await notifyClients({ type: 'REST_TIMER_ACTION', action: 'stop' });
+    }
+
+    const clientsList = await self.clients.matchAll({
+      type: 'window',
+      includeUncontrolled: true
+    });
+    for (const client of clientsList) {
+      if ('focus' in client) {
+        return client.focus();
+      }
+    }
+    if (self.clients.openWindow) {
+      return self.clients.openWindow('./');
+    }
+  })());
+});
+
+self.addEventListener('notificationclose', (event) => {
+  if (event.notification.data?.phase === 'alarm') {
+    event.waitUntil(notifyClients({ type: 'REST_TIMER_ACTION', action: 'stop' }));
+  }
 });

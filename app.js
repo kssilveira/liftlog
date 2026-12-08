@@ -131,11 +131,27 @@ let hangElapsedSec = 0;
 let hangInterval = null;
 
 // Rest timer state (timestamp-based so screen lock never drifts)
+const REST_NOTIF_TAG = 'liftlog-rest-timer';
+const REST_NOTIF_ENABLED_KEY = 'liftlog_timer_notifs_v1';
+const REST_NOTIF_PROMPTED_KEY = 'liftlog_timer_notifs_prompted_v1';
+const REST_PROGRESS_NOTIF_MS = 5000;
+const REST_ALARM_CHIME_MS = 1800;
+const REST_ALARM_NOTIFY_MS = 3500;
+const REST_ALARM_MAX_MS = 120000;
+
 let restEndMs = 0;
 let restRemainingSec = 0;
+let restTotalSec = 0;
 let restRunning = false;
+let restAlarming = false;
 let restInterval = null;
 let restLabel = 'Rest Timer';
+let restAudioCtx = null;
+let restAlarmInterval = null;
+let restAlarmNotifyInterval = null;
+let restAlarmAutoStopTimeout = null;
+let lastRestNotifUpdateMs = 0;
+let swRegistration = null;
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -149,7 +165,22 @@ function showToast(msg) {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js')
+      .then((reg) => {
+        swRegistration = reg;
+      })
+      .catch(() => {});
+  }
+}
+
+async function getSwRegistration() {
+  if (swRegistration) return swRegistration;
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    swRegistration = await navigator.serviceWorker.ready;
+    return swRegistration;
+  } catch {
+    return null;
   }
 }
 
@@ -501,65 +532,322 @@ function resetHangStopwatch() {
 }
 
 // Rest Timer
-function playDoneChime() {
+function unlockRestAudio() {
   try {
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
+    if (!Ctx) return null;
+    if (!restAudioCtx || restAudioCtx.state === 'closed') {
+      restAudioCtx = new Ctx();
+    }
+    if (restAudioCtx.state === 'suspended') {
+      restAudioCtx.resume().catch(() => {});
+    }
+    return restAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playAlarmBurst() {
+  try {
+    if (navigator.vibrate) navigator.vibrate([350, 150, 350]);
+  } catch {
+    // Vibration optional
+  }
+  try {
+    const ctx = unlockRestAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.14);
-    gain.gain.setValueAtTime(0.18, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.setValueAtTime(1174.66, now + 0.14);
+    osc.frequency.setValueAtTime(880, now + 0.28);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.02);
+    gain.gain.setValueAtTime(0.24, now + 0.36);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.46);
+    osc.start(now);
+    osc.stop(now + 0.5);
   } catch {
     // Audio optional
   }
 }
 
+function isNotifSupported() {
+  return 'Notification' in window && 'serviceWorker' in navigator;
+}
+
+function isRestNotifEnabled() {
+  return (
+    isNotifSupported() &&
+    Notification.permission === 'granted' &&
+    localStorage.getItem(REST_NOTIF_ENABLED_KEY) !== '0'
+  );
+}
+
+function renderRestNotifBtn() {
+  const btn = $('#restNotifBtn');
+  if (!btn) return;
+  if (!isNotifSupported()) {
+    btn.classList.add('hidden');
+    return;
+  }
+  btn.classList.remove('hidden');
+  const on = isRestNotifEnabled();
+  btn.textContent = on ? '🔔' : '🔕';
+  btn.classList.toggle('notif-on', on);
+  btn.classList.toggle('notif-off', !on);
+  btn.setAttribute('aria-pressed', String(on));
+  btn.title = on ? 'Timer notifications on (tap to mute)' : 'Enable timer notifications';
+}
+
+function maybeAutoRequestNotifPermission() {
+  if (!isNotifSupported()) return;
+  if (Notification.permission !== 'default') return;
+  if (localStorage.getItem(REST_NOTIF_PROMPTED_KEY) === '1') return;
+  localStorage.setItem(REST_NOTIF_PROMPTED_KEY, '1');
+  Notification.requestPermission()
+    .then((perm) => {
+      renderRestNotifBtn();
+      if (perm === 'granted' && restRunning) {
+        showRestProgressNotification(true);
+      }
+    })
+    .catch(() => {});
+}
+
+async function closeRestNotification() {
+  const reg = await getSwRegistration();
+  if (!reg || !reg.getNotifications) return;
+  try {
+    const list = await reg.getNotifications({ tag: REST_NOTIF_TAG });
+    for (const n of list) n.close();
+  } catch {
+    // Ignore
+  }
+}
+
+function formatProgressBar(remainingSec, totalSec) {
+  const total = Math.max(1, totalSec || remainingSec || 1);
+  const pct = Math.max(0, Math.min(100, Math.round(((total - remainingSec) / total) * 100)));
+  const filled = Math.round(pct / 10);
+  return `${'▓'.repeat(filled)}${'░'.repeat(10 - filled)} ${pct}%`;
+}
+
+async function showRestProgressNotification(force = false) {
+  if (!isRestNotifEnabled()) return;
+  const now = Date.now();
+  if (!force && now - lastRestNotifUpdateMs < REST_PROGRESS_NOTIF_MS) return;
+  lastRestNotifUpdateMs = now;
+
+  const reg = await getSwRegistration();
+  if (!reg || !reg.showNotification) return;
+
+  try {
+    if (restRunning) {
+      const endTimeStr = new Date(restEndMs).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      });
+      await reg.showNotification(`${restLabel} · ${formatClock(restRemainingSec)}`, {
+        body: `${formatProgressBar(restRemainingSec, restTotalSec)} · Ends at ${endTimeStr}`,
+        tag: REST_NOTIF_TAG,
+        renotify: false,
+        silent: true,
+        icon: './icons/icon-192.png',
+        badge: './icons/icon-192.png',
+        data: { phase: 'progress' },
+        actions: [
+          { action: 'add30', title: '+30s' },
+          { action: 'dismiss', title: 'Cancel' }
+        ]
+      });
+    } else if (!restAlarming && restRemainingSec > 0) {
+      await reg.showNotification(`${restLabel} (Paused · ${formatClock(restRemainingSec)})`, {
+        body: formatProgressBar(restRemainingSec, restTotalSec),
+        tag: REST_NOTIF_TAG,
+        renotify: false,
+        silent: true,
+        icon: './icons/icon-192.png',
+        badge: './icons/icon-192.png',
+        data: { phase: 'paused' },
+        actions: [
+          { action: 'resume', title: 'Resume' },
+          { action: 'dismiss', title: 'Cancel' }
+        ]
+      });
+    }
+  } catch {
+    // Notification optional
+  }
+}
+
+async function showRestAlarmNotification() {
+  if (!isRestNotifEnabled()) return;
+  const reg = await getSwRegistration();
+  if (!reg || !reg.showNotification) return;
+
+  try {
+    await reg.showNotification('Rest complete — next set!', {
+      body: `${restLabel} finished`,
+      tag: REST_NOTIF_TAG,
+      renotify: true,
+      silent: false,
+      requireInteraction: true,
+      vibrate: [400, 180, 400, 180, 400],
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      data: { phase: 'alarm' },
+      actions: [
+        { action: 'stop', title: 'Stop Alarm' },
+        { action: 'add30', title: '+30s' }
+      ]
+    });
+  } catch {
+    // Notification optional
+  }
+}
+
+function clearRestAlarmTimers() {
+  clearInterval(restAlarmInterval);
+  clearInterval(restAlarmNotifyInterval);
+  clearTimeout(restAlarmAutoStopTimeout);
+  restAlarmInterval = null;
+  restAlarmNotifyInterval = null;
+  restAlarmAutoStopTimeout = null;
+}
+
+function stopRestAlarm({ dismissBar = false } = {}) {
+  restAlarming = false;
+  clearRestAlarmTimers();
+  try {
+    if (navigator.vibrate) navigator.vibrate(0);
+  } catch {
+    // Ignore
+  }
+  closeRestNotification();
+  if (dismissBar) {
+    restRunning = false;
+    restRemainingSec = 0;
+    clearInterval(restInterval);
+  }
+  renderRestTimer();
+}
+
+function startRestAlarm() {
+  clearRestAlarmTimers();
+  restAlarming = true;
+  restRunning = false;
+  restRemainingSec = 0;
+  clearInterval(restInterval);
+  renderRestTimer();
+  showToast('Rest complete — next set!');
+
+  playAlarmBurst();
+  showRestAlarmNotification();
+
+  restAlarmInterval = setInterval(() => {
+    if (!restAlarming) return;
+    playAlarmBurst();
+  }, REST_ALARM_CHIME_MS);
+
+  restAlarmNotifyInterval = setInterval(() => {
+    if (!restAlarming) return;
+    if (document.visibilityState !== 'visible') {
+      showRestAlarmNotification();
+    }
+  }, REST_ALARM_NOTIFY_MS);
+
+  restAlarmAutoStopTimeout = setTimeout(() => {
+    if (restAlarming) {
+      stopRestAlarm({ dismissBar: false });
+    }
+  }, REST_ALARM_MAX_MS);
+}
+
+function dismissRestTimer() {
+  if (restAlarming) {
+    stopRestAlarm({ dismissBar: true });
+    return;
+  }
+  restRunning = false;
+  restRemainingSec = 0;
+  restTotalSec = 0;
+  clearInterval(restInterval);
+  closeRestNotification();
+  $('#restTimerBar').classList.add('hidden');
+  renderRestTimer();
+}
+
+function extendRestTimer(extraSec = 30) {
+  unlockRestAudio();
+  if (restAlarming) {
+    stopRestAlarm({ dismissBar: false });
+    startRestTimer(extraSec, restLabel);
+  } else if (restRunning) {
+    restEndMs += extraSec * 1000;
+    restTotalSec += extraSec;
+    tickRestTimer();
+    showRestProgressNotification(true);
+  } else {
+    startRestTimer((restRemainingSec || 90) + extraSec, restLabel);
+  }
+}
+
 function renderRestTimer() {
   const bar = $('#restTimerBar');
-  if (!restRunning && restRemainingSec <= 0) {
+  if (!restRunning && !restAlarming && restRemainingSec <= 0) {
+    bar.classList.remove('alarming');
     bar.classList.add('hidden');
     return;
   }
   bar.classList.remove('hidden');
-  $('#restTimerLabel').textContent = restLabel;
-  $('#restTimerClock').textContent = formatClock(restRemainingSec);
-  $('#restPauseBtn').textContent = restRunning ? 'Pause' : 'Resume';
+  bar.classList.toggle('alarming', restAlarming);
+  $('#restTimerLabel').textContent = restAlarming ? `${restLabel} — Done!` : restLabel;
+  $('#restTimerClock').textContent = formatClock(restAlarming ? 0 : restRemainingSec);
+  const pauseBtn = $('#restPauseBtn');
+  if (restAlarming) {
+    pauseBtn.textContent = 'Stop';
+    pauseBtn.classList.add('btn-stop');
+  } else {
+    pauseBtn.textContent = restRunning ? 'Pause' : 'Resume';
+    pauseBtn.classList.remove('btn-stop');
+  }
+  renderRestNotifBtn();
 }
 
 function tickRestTimer() {
   if (!restRunning) return;
   const rem = Math.ceil((restEndMs - Date.now()) / 1000);
   if (rem <= 0) {
-    restRemainingSec = 0;
-    restRunning = false;
-    clearInterval(restInterval);
-    $('#restTimerClock').textContent = '00:00';
-    $('#restPauseBtn').textContent = 'Done!';
-    playDoneChime();
-    showToast('Rest complete — next set!');
+    startRestAlarm();
   } else {
     restRemainingSec = rem;
     $('#restTimerClock').textContent = formatClock(rem);
+    showRestProgressNotification(false);
   }
 }
 
-function startRestTimer(seconds, label = 'Rest Timer') {
+function startRestTimer(seconds, label = 'Rest Timer', { preserveTotal = false } = {}) {
+  unlockRestAudio();
+  if (restAlarming) {
+    stopRestAlarm({ dismissBar: false });
+  }
   restLabel = label;
   restRemainingSec = seconds;
+  restTotalSec = preserveTotal && restTotalSec > seconds ? restTotalSec : seconds;
   restEndMs = Date.now() + seconds * 1000;
   restRunning = true;
   clearInterval(restInterval);
   restInterval = setInterval(tickRestTimer, 250);
   renderRestTimer();
+  maybeAutoRequestNotifPermission();
+  showRestProgressNotification(true);
 }
 
 // History & SVG Chart
@@ -920,6 +1208,7 @@ function initEvents() {
     if ($('#restTimerBar').classList.contains('hidden')) {
       restLabel = 'Rest Timer';
       restRemainingSec = restRemainingSec || 120;
+      restTotalSec = restTotalSec || restRemainingSec;
       $('#restTimerBar').classList.remove('hidden');
       renderRestTimer();
     } else {
@@ -984,35 +1273,101 @@ function initEvents() {
     saveDraft();
   });
 
-  $('#restAdd30Btn').addEventListener('click', () => {
-    if (restRunning) {
-      restEndMs += 30000;
-      tickRestTimer();
+  $('#restNotifBtn').addEventListener('click', async () => {
+    if (!isNotifSupported()) {
+      showToast('Notifications not supported in this browser');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      showToast('Notifications blocked — enable them in browser settings');
+      return;
+    }
+    if (Notification.permission === 'default') {
+      localStorage.setItem(REST_NOTIF_PROMPTED_KEY, '1');
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm === 'granted') {
+          localStorage.setItem(REST_NOTIF_ENABLED_KEY, '1');
+          renderRestNotifBtn();
+          showToast('Timer notifications enabled');
+          if (restAlarming) showRestAlarmNotification();
+          else if (restRunning || restRemainingSec > 0) showRestProgressNotification(true);
+        } else {
+          renderRestNotifBtn();
+          showToast('Timer notifications not granted');
+        }
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    const nextEnabled = !isRestNotifEnabled();
+    localStorage.setItem(REST_NOTIF_ENABLED_KEY, nextEnabled ? '1' : '0');
+    renderRestNotifBtn();
+    if (nextEnabled) {
+      showToast('Timer notifications enabled');
+      if (restAlarming) showRestAlarmNotification();
+      else if (restRunning || restRemainingSec > 0) showRestProgressNotification(true);
     } else {
-      startRestTimer((restRemainingSec || 90) + 30, restLabel);
+      closeRestNotification();
+      showToast('Timer notifications muted');
     }
   });
+
+  $('#restAdd30Btn').addEventListener('click', () => {
+    extendRestTimer(30);
+  });
   $('#restPauseBtn').addEventListener('click', () => {
+    unlockRestAudio();
+    if (restAlarming) {
+      stopRestAlarm({ dismissBar: true });
+      return;
+    }
     if (restRunning) {
       restRemainingSec = Math.max(1, Math.ceil((restEndMs - Date.now()) / 1000));
       restRunning = false;
       clearInterval(restInterval);
+      renderRestTimer();
+      showRestProgressNotification(true);
     } else if (restRemainingSec > 0) {
-      startRestTimer(restRemainingSec, restLabel);
+      startRestTimer(restRemainingSec, restLabel, { preserveTotal: true });
     }
-    renderRestTimer();
   });
   $('#restDismissBtn').addEventListener('click', () => {
-    restRunning = false;
-    restRemainingSec = 0;
-    clearInterval(restInterval);
-    $('#restTimerBar').classList.add('hidden');
+    dismissRestTimer();
   });
   document.querySelectorAll('.preset-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       startRestTimer(Number(btn.dataset.sec), 'Rest Timer');
     });
   });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (restRunning) {
+        tickRestTimer();
+      } else if (restAlarming) {
+        renderRestTimer();
+      }
+    }
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type !== 'REST_TIMER_ACTION') return;
+      const { action } = event.data;
+      if (action === 'stop') {
+        stopRestAlarm({ dismissBar: true });
+      } else if (action === 'dismiss') {
+        dismissRestTimer();
+      } else if (action === 'add30') {
+        extendRestTimer(30);
+      } else if (action === 'resume' && !restRunning && !restAlarming && restRemainingSec > 0) {
+        startRestTimer(restRemainingSec, restLabel, { preserveTotal: true });
+      }
+    });
+  }
 
   // CSV & JSON Import/Export
   $('#importCsvInput').addEventListener('change', async (ev) => {
@@ -1108,6 +1463,7 @@ function initEvents() {
 
 registerServiceWorker();
 initEvents();
+renderRestNotifBtn();
 if (restoreSavedDraft()) {
   renderWorkoutTab();
   showToast('Resumed in-progress workout');
