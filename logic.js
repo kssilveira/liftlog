@@ -736,7 +736,7 @@ export function buildSessionTemplate(state, sessionType, dateStr = null) {
             lastLog: toLastLog(lastPlank)
           }
         ],
-        showMaxHang: false,
+        showMaxHang: true,
         showRun: false
       };
     }
