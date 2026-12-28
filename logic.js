@@ -419,6 +419,101 @@ export function recommendNextSession(state, todayStr) {
   };
 }
 
+export function getLastExerciseLog(sessions, exerciseKey, sessionType = null) {
+  if (!Array.isArray(sessions) || !exerciseKey) return null;
+  const sorted = [...sessions]
+    .filter((s) => s && s.date && (!sessionType || s.type === sessionType))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  for (const session of sorted) {
+    const ex = session.exercises?.[exerciseKey];
+    if (!ex || !Array.isArray(ex.reps)) continue;
+    const cleanReps = ex.reps.filter((r) => typeof r === 'number' && Number.isFinite(r));
+    if (cleanReps.length === 0) continue;
+    return {
+      date: session.date,
+      weight: Number(ex.weight) || 0,
+      reps: cleanReps,
+      maxRep: Math.max(...cleanReps),
+      minRep: Math.min(...cleanReps),
+      firstRep: cleanReps[0]
+    };
+  }
+  return null;
+}
+
+export function computePlankTimerState(config = {}, elapsedMs = 0) {
+  const rawHold = Number(config?.holdSec);
+  const holdSec = Math.max(5, Math.round(Number.isFinite(rawHold) && rawHold > 0 ? rawHold : 40));
+  const rawPrep = config?.prepSec === undefined || config?.prepSec === null ? 5 : Number(config.prepSec);
+  const prepSec = Math.max(0, Math.round(Number.isFinite(rawPrep) ? rawPrep : 5));
+  const rawSwitch = config?.switchSec === undefined || config?.switchSec === null ? 10 : Number(config.switchSec);
+  const switchSec = Math.max(0, Math.round(Number.isFinite(rawSwitch) ? rawSwitch : 10));
+  const elapsed = Math.max(0, Number(elapsedMs) || 0);
+
+  const t1 = prepSec * 1000;
+  const t2 = t1 + holdSec * 1000;
+  const t3 = t2 + switchSec * 1000;
+  const t4 = t3 + holdSec * 1000;
+
+  let phase;
+  let phaseLabel;
+  let phaseTotalSec;
+  let phaseRemainingMs;
+  let phaseProgress;
+  let completedHoldSec;
+
+  if (elapsed < t1) {
+    phase = 'prep';
+    phaseLabel = 'Get Ready';
+    phaseTotalSec = prepSec;
+    phaseRemainingMs = t1 - elapsed;
+    phaseProgress = t1 > 0 ? elapsed / t1 : 1;
+    completedHoldSec = 0;
+  } else if (elapsed < t2) {
+    phase = 'left';
+    phaseLabel = 'Left Side';
+    phaseTotalSec = holdSec;
+    phaseRemainingMs = t2 - elapsed;
+    phaseProgress = (elapsed - t1) / (holdSec * 1000);
+    completedHoldSec = Math.floor((elapsed - t1) / 1000);
+  } else if (elapsed < t3) {
+    phase = 'switch';
+    phaseLabel = 'Switch Sides';
+    phaseTotalSec = switchSec;
+    phaseRemainingMs = t3 - elapsed;
+    phaseProgress = switchSec > 0 ? (elapsed - t2) / (switchSec * 1000) : 1;
+    completedHoldSec = holdSec;
+  } else if (elapsed < t4) {
+    phase = 'right';
+    phaseLabel = 'Right Side';
+    phaseTotalSec = holdSec;
+    phaseRemainingMs = t4 - elapsed;
+    phaseProgress = (elapsed - t3) / (holdSec * 1000);
+    completedHoldSec = Math.min(holdSec, Math.max(1, Math.floor((elapsed - t3) / 1000)));
+  } else {
+    phase = 'done';
+    phaseLabel = 'Complete';
+    phaseTotalSec = 0;
+    phaseRemainingMs = 0;
+    phaseProgress = 1;
+    completedHoldSec = holdSec;
+  }
+
+  const remainingSec = phase === 'done' ? 0 : Math.ceil(phaseRemainingMs / 1000);
+  phaseProgress = Math.max(0, Math.min(1, phaseProgress));
+
+  return {
+    phase,
+    phaseLabel,
+    remainingSec,
+    phaseTotalSec,
+    phaseProgress,
+    completedHoldSec,
+    phaseRemainingMs
+  };
+}
+
 export function buildSessionTemplate(state, sessionType, dateStr = null) {
   const activeWin = resolveActiveWindow(state?.settings, dateStr);
   const isW2 = activeWin === 'W2';
@@ -585,7 +680,14 @@ export function buildSessionTemplate(state, sessionType, dateStr = null) {
         showRun: true
       };
 
-    case 'weekend_home':
+    case 'weekend_home': {
+      const lastPull = getLastExerciseLog(state?.sessions, 'pullups', 'weekend_home');
+      const lastPush = getLastExerciseLog(state?.sessions, 'pushups', 'weekend_home');
+      const lastSplit = getLastExerciseLog(state?.sessions, 'split_squat', 'weekend_home');
+      const lastPlank = getLastExerciseLog(state?.sessions, 'side_plank', 'weekend_home');
+      const toLastLog = (entry) =>
+        entry ? { date: entry.date, reps: entry.reps, weight: entry.weight } : null;
+
       return {
         type: 'weekend_home',
         title: 'Home Session (15 min)',
@@ -593,17 +695,21 @@ export function buildSessionTemplate(state, sessionType, dateStr = null) {
         isMaintenance: true,
         defaultRun: '',
         exercises: [
-          makePullupsEntry({ tracksProgression: false, restSec: 90 }),
+          {
+            ...makePullupsEntry({ tracksProgression: false, restSec: 90 }),
+            lastLog: toLastLog(lastPull)
+          },
           {
             key: 'pushups',
             label: 'Push-ups',
             kind: 'bodyweight',
             weight: 0,
             sets: 3,
-            targetReps: 15,
+            targetReps: lastPush ? Math.max(1, lastPush.maxRep) : 15,
             step: 2.5,
             restSec: 90,
-            loggedReps: [null, null, null]
+            loggedReps: [null, null, null],
+            lastLog: toLastLog(lastPush)
           },
           {
             key: 'split_squat',
@@ -611,10 +717,11 @@ export function buildSessionTemplate(state, sessionType, dateStr = null) {
             kind: 'bodyweight',
             weight: 0,
             sets: 3,
-            targetReps: 10,
+            targetReps: lastSplit ? Math.max(1, lastSplit.maxRep) : 10,
             step: 2.5,
             restSec: 90,
-            loggedReps: [null, null, null]
+            loggedReps: [null, null, null],
+            lastLog: toLastLog(lastSplit)
           },
           {
             key: 'side_plank',
@@ -622,15 +729,17 @@ export function buildSessionTemplate(state, sessionType, dateStr = null) {
             kind: 'timed',
             weight: 0,
             sets: 2,
-            targetReps: 40,
+            targetReps: lastPlank ? Math.max(5, Math.min(300, lastPlank.maxRep)) : 40,
             step: 5,
             restSec: 60,
-            loggedReps: [null, null]
+            loggedReps: [null, null],
+            lastLog: toLastLog(lastPlank)
           }
         ],
         showMaxHang: false,
         showRun: false
       };
+    }
 
     default:
       return buildSessionTemplate(state, 'thu_a');

@@ -7,6 +7,7 @@ import {
   evaluateBackupStatus,
   recommendNextSession,
   buildSessionTemplate,
+  computePlankTimerState,
   evaluateLiftProgression,
   evaluateBodyweightTrend,
   estimate1RM,
@@ -130,6 +131,10 @@ let hangStartMs = 0;
 let hangElapsedSec = 0;
 let hangInterval = null;
 
+// Side plank / timed hold state
+let plankTimer = null; // { exIdx, setIdx, holdSec, prepSec: 5, switchSec: 10, startMs, lastPhase, lastTickSec }
+let plankInterval = null;
+
 // Rest timer state (timestamp-based so screen lock never drifts)
 const REST_NOTIF_TAG = 'liftlog-rest-timer';
 const REST_NOTIF_ENABLED_KEY = 'liftlog_timer_notifs_v1';
@@ -213,6 +218,7 @@ function renderSessionPills() {
     btn.className = `pill-btn${t.id === activeSessionType ? ' active' : ''}`;
     btn.textContent = t.label;
     btn.addEventListener('click', () => {
+      stopPlankTimer({ logResult: false });
       activeSessionType = t.id;
       const dateStr = $('#workoutDateInput')?.value || todayIso();
       draft = buildSessionTemplate(state, activeSessionType, dateStr);
@@ -281,6 +287,73 @@ function renderExercises() {
         renderExercises();
       });
       card.appendChild(wRow);
+    } else {
+      const step = ex.step || 5;
+      const isActive = plankTimer && plankTimer.exIdx === exIdx;
+      const dRow = document.createElement('div');
+      dRow.className = 'weight-row';
+      dRow.innerHTML = `
+        <button type="button" class="step-btn" data-dir="-1"${isActive ? ' disabled' : ''}>-${step}s</button>
+        <input type="number" step="5" min="5" max="300" inputmode="numeric" class="input weight-input" value="${ex.targetReps}" aria-label="${ex.label} hold seconds"${isActive ? ' disabled' : ''} />
+        <button type="button" class="step-btn" data-dir="1"${isActive ? ' disabled' : ''}>+${step}s</button>
+      `;
+      const dInput = dRow.querySelector('input');
+      dRow.querySelectorAll('.step-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+          const dir = Number(b.dataset.dir);
+          ex.targetReps = Math.min(300, Math.max(5, Number(ex.targetReps) + dir * step));
+          saveDraft();
+          renderExercises();
+        });
+      });
+      dInput.addEventListener('change', () => {
+        const val = Math.round(Number(dInput.value));
+        ex.targetReps = Number.isFinite(val) ? Math.min(300, Math.max(5, val)) : 40;
+        saveDraft();
+        renderExercises();
+      });
+      card.appendChild(dRow);
+
+      const box = document.createElement('div');
+      if (isActive) {
+        const st = computePlankTimerState(plankTimer, Date.now() - plankTimer.startMs);
+        const canSkip = st.phase === 'prep' || st.phase === 'switch';
+        const stopLabel = st.completedHoldSec > 0 ? 'Stop & Log' : 'Cancel';
+        box.className = `timed-box active phase-${st.phase}`;
+        box.innerHTML = `
+          <div class="timed-top">
+            <div>
+              <span class="timed-phase" id="timedPhaseLabel">${st.phaseLabel}</span>
+              <span class="timed-hint">Set ${plankTimer.setIdx + 1}/${ex.sets}</span>
+            </div>
+            <div class="timed-clock" id="timedClock">${formatClock(st.remainingSec)}</div>
+          </div>
+          <div class="timed-progress">
+            <div class="timed-progress-fill" id="timedProgressFill" style="width:${Math.round(st.phaseProgress * 100)}%"></div>
+          </div>
+          <div class="timed-controls">
+            ${canSkip ? `<button type="button" class="btn btn-secondary" data-action="skip">Skip</button>` : ''}
+            <button type="button" class="btn btn-ghost" data-action="stop">${stopLabel}</button>
+          </div>
+        `;
+        const skipBtn = box.querySelector('[data-action="skip"]');
+        if (skipBtn) skipBtn.addEventListener('click', skipPlankPhase);
+        box.querySelector('[data-action="stop"]').addEventListener('click', () => {
+          stopPlankTimer({ logResult: true });
+        });
+      } else {
+        box.className = 'timed-box';
+        box.innerHTML = `
+          <div class="timed-top">
+            <span class="timed-hint">5s prep · L ${ex.targetReps}s · 10s switch · R ${ex.targetReps}s</span>
+            <button type="button" class="btn btn-secondary" data-action="start">Start ${ex.targetReps}s</button>
+          </div>
+        `;
+        box.querySelector('[data-action="start"]').addEventListener('click', () => {
+          startPlankTimer(exIdx);
+        });
+      }
+      card.appendChild(box);
     }
 
     if (ex.kind === 'barbell') {
@@ -307,13 +380,16 @@ function renderExercises() {
       const isPartial = reps !== null && reps < ex.targetReps;
       pill.className = `set-pill${isDone ? ' done' : isPartial ? ' partial' : ''}`;
       pill.innerHTML = reps === null
-        ? `<span>Set ${setIdx + 1}</span><small>tap (${ex.targetReps})</small>`
+        ? `<span>Set ${setIdx + 1}</span><small>tap (${ex.targetReps}${ex.kind === 'timed' ? 's' : ''})</small>`
         : `<span>${reps}${ex.kind === 'timed' ? 's' : ' reps'}</span><small>Set ${setIdx + 1}</small>`;
 
       pill.addEventListener('click', () => {
         if (reps === null) {
           ex.loggedReps[setIdx] = ex.targetReps;
           startRestTimer(ex.restSec, `${ex.label} Rest`);
+        } else if (ex.kind === 'timed') {
+          const decStep = ex.step || 5;
+          ex.loggedReps[setIdx] = reps > decStep ? reps - decStep : null;
         } else if (reps > 0) {
           ex.loggedReps[setIdx] = reps - 1;
         } else {
@@ -348,6 +424,16 @@ function renderExercises() {
           : '';
       badge.className = `prog-badge ${tone}`;
       badge.textContent = evalRes.badgeText;
+      card.appendChild(badge);
+    } else if (ex.lastLog && ex.lastLog.reps?.length) {
+      const badge = document.createElement('div');
+      badge.className = 'prog-badge';
+      if (ex.kind === 'timed') {
+        badge.textContent = `Last (${ex.lastLog.date}): ${ex.lastLog.reps.map((r) => `${r}s`).join('/')}`;
+      } else {
+        const wPrefix = ex.lastLog.weight > 0 ? `+${ex.lastLog.weight}kg · ` : '';
+        badge.textContent = `Last (${ex.lastLog.date}): ${wPrefix}${ex.lastLog.reps.join('/')}`;
+      }
       card.appendChild(badge);
     }
 
@@ -497,6 +583,7 @@ function saveWorkout() {
   clearSavedDraft();
 
   // Reset form for next session
+  stopPlankTimer({ logResult: false });
   $('#workoutBwInput').value = '';
   $('#workoutNotesInput').value = '';
   resetHangStopwatch();
@@ -529,6 +616,183 @@ function resetHangStopwatch() {
   $('#hangToggleBtn').textContent = 'Start Hang';
   $('#hangDisplay').textContent = '00:00';
   $('#hangSecondsInput').value = '';
+}
+
+// Side plank / timed hold timer
+function playToneSequence(notes, vibratePattern = null) {
+  try {
+    if (vibratePattern && navigator.vibrate) navigator.vibrate(vibratePattern);
+  } catch {
+    // Vibration optional
+  }
+  try {
+    const ctx = unlockRestAudio();
+    if (!ctx) return;
+    const base = ctx.currentTime;
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = n.type || 'triangle';
+      osc.frequency.setValueAtTime(n.freq, base + n.start);
+      gain.gain.setValueAtTime(0.001, base + n.start);
+      gain.gain.linearRampToValueAtTime(n.gain ?? 0.2, base + n.start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, base + n.start + n.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(base + n.start);
+      osc.stop(base + n.start + n.dur + 0.02);
+    }
+  } catch {
+    // Audio optional
+  }
+}
+
+function playPlankTick() {
+  playToneSequence([{ freq: 660, start: 0, dur: 0.06, gain: 0.12 }]);
+}
+
+function playPlankGoCue() {
+  playToneSequence(
+    [
+      { freq: 660, start: 0, dur: 0.12, gain: 0.22 },
+      { freq: 990, start: 0.13, dur: 0.2, gain: 0.24 }
+    ],
+    [140]
+  );
+}
+
+function playPlankSwitchCue() {
+  playToneSequence(
+    [
+      { freq: 880, start: 0, dur: 0.18, gain: 0.24 },
+      { freq: 660, start: 0.2, dur: 0.22, gain: 0.24 }
+    ],
+    [220, 100, 220]
+  );
+}
+
+function playPlankDoneCue() {
+  playToneSequence(
+    [
+      { freq: 880, start: 0, dur: 0.16, gain: 0.24 },
+      { freq: 1174.66, start: 0.17, dur: 0.16, gain: 0.24 },
+      { freq: 1318.5, start: 0.34, dur: 0.32, gain: 0.26 }
+    ],
+    [300, 120, 300, 120, 300]
+  );
+}
+
+function startPlankTimer(exIdx) {
+  unlockRestAudio();
+  if (restAlarming) {
+    stopRestAlarm({ dismissBar: true });
+  } else if (restRunning) {
+    dismissRestTimer();
+  }
+  const ex = draft.exercises[exIdx];
+  if (!ex) return;
+  const emptyIdx = ex.loggedReps.findIndex((r) => r === null);
+  const setIdx = emptyIdx !== -1 ? emptyIdx : ex.loggedReps.length - 1;
+  clearInterval(plankInterval);
+  plankTimer = {
+    exIdx,
+    setIdx,
+    holdSec: Math.max(5, Number(ex.targetReps) || 40),
+    prepSec: 5,
+    switchSec: 10,
+    startMs: Date.now(),
+    lastPhase: 'prep',
+    lastTickSec: null
+  };
+  plankInterval = setInterval(tickPlankTimer, 200);
+  renderExercises();
+}
+
+function skipPlankPhase() {
+  if (!plankTimer) return;
+  const st = computePlankTimerState(plankTimer, Date.now() - plankTimer.startMs);
+  if (st.phase !== 'prep' && st.phase !== 'switch') return;
+  plankTimer.startMs -= st.phaseRemainingMs + 20;
+  tickPlankTimer();
+}
+
+function stopPlankTimer({ logResult = false } = {}) {
+  clearInterval(plankInterval);
+  plankInterval = null;
+  if (!plankTimer) return;
+  const cur = plankTimer;
+  const st = computePlankTimerState(cur, Date.now() - cur.startMs);
+  plankTimer = null;
+
+  if (logResult) {
+    const ex = draft.exercises[cur.exIdx];
+    if (ex && st.completedHoldSec > 0) {
+      ex.loggedReps[cur.setIdx] = st.completedHoldSec;
+      saveDraft();
+      startRestTimer(ex.restSec, `${ex.label} Rest`);
+      showToast(`Logged ${st.completedHoldSec}s (Set ${cur.setIdx + 1})`);
+    } else {
+      showToast('Side plank timer cancelled');
+    }
+    renderExercises();
+  } else if ($('#exerciseList')) {
+    renderExercises();
+  }
+}
+
+function tickPlankTimer() {
+  if (!plankTimer) {
+    clearInterval(plankInterval);
+    plankInterval = null;
+    return;
+  }
+  const st = computePlankTimerState(plankTimer, Date.now() - plankTimer.startMs);
+
+  if (st.phase !== plankTimer.lastPhase) {
+    plankTimer.lastPhase = st.phase;
+    plankTimer.lastTickSec = null;
+    if (st.phase === 'left' || st.phase === 'right') {
+      playPlankGoCue();
+      renderExercises();
+    } else if (st.phase === 'switch') {
+      playPlankSwitchCue();
+      renderExercises();
+    } else if (st.phase === 'done') {
+      const cur = plankTimer;
+      clearInterval(plankInterval);
+      plankInterval = null;
+      plankTimer = null;
+      playPlankDoneCue();
+      const ex = draft.exercises[cur.exIdx];
+      if (ex) {
+        ex.loggedReps[cur.setIdx] = cur.holdSec;
+        saveDraft();
+        renderExercises();
+        startRestTimer(ex.restSec, `${ex.label} Rest`);
+        showToast(`Set ${cur.setIdx + 1} complete (${cur.holdSec}s/side)!`);
+      } else {
+        renderExercises();
+      }
+      return;
+    }
+  }
+
+  if (
+    (st.phase === 'prep' || st.phase === 'switch') &&
+    st.remainingSec <= 3 &&
+    st.remainingSec >= 1 &&
+    st.remainingSec !== plankTimer.lastTickSec
+  ) {
+    plankTimer.lastTickSec = st.remainingSec;
+    playPlankTick();
+  }
+
+  const clockEl = $('#timedClock');
+  const labelEl = $('#timedPhaseLabel');
+  const fillEl = $('#timedProgressFill');
+  if (clockEl) clockEl.textContent = formatClock(st.remainingSec);
+  if (labelEl) labelEl.textContent = st.phaseLabel;
+  if (fillEl) fillEl.style.width = `${Math.round(st.phaseProgress * 100)}%`;
 }
 
 // Rest Timer
@@ -1025,13 +1289,29 @@ function renderHistoryTab() {
       ['row', 'Row'],
       ['pullups', 'Pull'],
       ['pushups', 'Push'],
-      ['split_squat', 'Split']
+      ['split_squat', 'Split'],
+      ['side_plank', 'Plank']
     ]) {
       if (!ex[key]) continue;
       const item = ex[key];
-      const repStr = Array.isArray(item.reps) ? ` (${item.reps.filter((r) => r !== null).join('/')})` : '';
-      const valStr = item.weight !== undefined && item.weight !== null ? `${item.weight}kg` : (item.note || '');
-      chips.push(`<span class="lift-chip"><strong>${label}</strong> ${valStr}${repStr}</span>`);
+      const cleanReps = Array.isArray(item.reps) ? item.reps.filter((r) => r !== null) : [];
+      let valStr = '';
+      if (key === 'side_plank') {
+        valStr = cleanReps.map((r) => `${r}s`).join('/');
+      } else if (key === 'pullups' || key === 'pushups' || key === 'split_squat') {
+        if (item.weight > 0) {
+          valStr = cleanReps.length ? `+${item.weight}kg (${cleanReps.join('/')})` : `${item.weight}kg`;
+        } else if (cleanReps.length) {
+          valStr = cleanReps.join('/');
+        } else {
+          valStr = item.note || '';
+        }
+      } else {
+        const repStr = cleanReps.length ? ` (${cleanReps.join('/')})` : '';
+        valStr = item.weight !== undefined && item.weight !== null ? `${item.weight}kg${repStr}` : (item.note || '');
+      }
+      if (!valStr) continue;
+      chips.push(`<span class="lift-chip"><strong>${label}</strong> ${valStr}</span>`);
     }
 
     card.innerHTML = `
@@ -1345,6 +1625,7 @@ function initEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      if (plankTimer) tickPlankTimer();
       if (restRunning) {
         tickRestTimer();
       } else if (restAlarming) {
@@ -1386,6 +1667,7 @@ function initEvents() {
     }
     state.sessions.sort((a, b) => b.date.localeCompare(a.date));
     saveState();
+    stopPlankTimer({ logResult: false });
     clearSavedDraft();
     applyRecommendedSession();
     renderHistoryTab();
@@ -1437,6 +1719,7 @@ function initEvents() {
         sessions: parsed.sessions
       };
       saveState();
+      stopPlankTimer({ logResult: false });
       clearSavedDraft();
       applyRecommendedSession();
       renderHistoryTab();
@@ -1453,6 +1736,7 @@ function initEvents() {
     if (!confirm('Are you sure? Export a backup first if you want to keep your logs.')) return;
     state = cloneDefaultState();
     saveState();
+    stopPlankTimer({ logResult: false });
     clearSavedDraft();
     applyRecommendedSession();
     renderHistoryTab();

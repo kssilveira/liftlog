@@ -900,3 +900,95 @@ body {
 .app-footer a:hover {
   color: var(--text);
 }
+
+/* Timed Hold Box (Side Plank) */
+.timed-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.timed-box.active.phase-prep,
+.timed-box.active.phase-switch {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.timed-box.active.phase-left,
+.timed-box.active.phase-right {
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+.timed-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.timed-phase {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--cyan);
+}
+
+.timed-box.active.phase-prep .timed-phase,
+.timed-box.active.phase-switch .timed-phase {
+  color: var(--amber);
+}
+
+.timed-box.active.phase-left .timed-phase,
+.timed-box.active.phase-right .timed-phase {
+  color: var(--green);
+}
+
+.timed-hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.timed-clock {
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.timed-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.timed-progress-fill {
+  height: 100%;
+  background: var(--cyan);
+  border-radius: 999px;
+  transition: width 0.2s linear;
+}
+
+.timed-box.active.phase-prep .timed-progress-fill,
+.timed-box.active.phase-switch .timed-progress-fill {
+  background: var(--amber);
+}
+
+.timed-box.active.phase-left .timed-progress-fill,
+.timed-box.active.phase-right .timed-progress-fill {
+  background: var(--green);
+}
+
+.timed-controls {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.timed-controls .btn {
+  flex: 1;
+  min-height: 38px;
+}

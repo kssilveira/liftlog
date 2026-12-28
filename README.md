@@ -13,7 +13,7 @@ Zero-dependency, offline-first PWA for hybrid strength + running tracking, hoste
   - **Window 2 (Outdoor 10K — Apr–Sep Northern / Oct–Mar Southern Hemisphere):** `2×5 @ RPE 7–8` strength maintenance alongside outdoor running.
 - **Extra Session Presets:** Upper Recovery, 1-Week Deload (`2×5 @ 80%`), Upper Day, and 15-min Home Session (Pull-ups, Push-ups, Split Squats, Side Planks).
 - **Auto-Progression State Machine:** Advances reps, adds weight at the top of the ladder, warns after 2 consecutive misses to deload, and shifts to `-10%` / `4 sets` on a post-deload plateau.
-- **Built-in Rest Timer & Max Hang Stopwatch:** Timestamp-based countdown (survives screen lock), Web Audio chime + vibration, and one-tap set logging.
+- **Built-in Rest Timer, Max Hang Stopwatch & Side Plank Timer:** Timestamp-based countdown (survives screen lock), Web Audio chime + vibration, guided Left/Switch/Right side plank holds, and one-tap set logging.
 - **Offline Training Guide Tab:** Built-in reference for the 2×6-month schedule, 1–2 RIR calibration, squat-depth & running ramp cues, weekend 15-min home workout, and 3-meal nutrition portions.
 - **History & Charts:** Inline SVG progress charts (Squat, Bench, OHP, Deadlift, Bodyweight) and estimated 1RM.
 - **CSV & JSON Import/Export:** Import your existing Google Sheets CSV locally without storing personal data in this public repo.
