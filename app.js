@@ -15,7 +15,7 @@ import {
   exportSessionsToCsv
 } from './logic.js';
 
-const APP_VERSION = 'v17';
+const APP_VERSION = 'v18';
 const STORAGE_KEY = 'liftlog_state_v1';
 const DRAFT_STORAGE_KEY = 'liftlog_draft_v1';
 
