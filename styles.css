@@ -393,9 +393,22 @@ body {
   transform: scale(0.98);
 }
 
+.btn:disabled {
+  opacity: 0.72;
+  cursor: default;
+  transform: none;
+}
+
 .btn-primary {
   background: var(--green);
   color: #052e16;
+}
+
+.btn-primary.btn-saved {
+  background: #16a34a;
+  color: #f0fdf4;
+  border-color: rgba(134, 239, 172, 0.7);
+  opacity: 1;
 }
 
 .btn-secondary {
@@ -865,7 +878,7 @@ body {
 /* Toast */
 .toast {
   position: fixed;
-  top: 66px;
+  top: calc(env(safe-area-inset-top) + 66px);
   left: 50%;
   transform: translateX(-50%);
   background: #052e16;
@@ -879,6 +892,21 @@ body {
   max-width: 90%;
   text-align: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.toast.toast-show {
+  animation: toastIn 0.22s ease-out;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .app-footer {

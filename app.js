@@ -163,9 +163,14 @@ const $ = (sel) => document.querySelector(sel);
 function showToast(msg) {
   const el = $('#toast');
   el.textContent = msg;
-  el.classList.remove('hidden');
+  el.classList.remove('hidden', 'toast-show');
+  void el.offsetWidth;
+  el.classList.add('toast-show');
   clearTimeout(showToast._tid);
-  showToast._tid = setTimeout(() => el.classList.add('hidden'), 3200);
+  showToast._tid = setTimeout(() => {
+    el.classList.remove('toast-show');
+    el.classList.add('hidden');
+  }, 3600);
 }
 
 function registerServiceWorker() {
@@ -219,6 +224,8 @@ function renderSessionPills() {
     btn.textContent = t.label;
     btn.addEventListener('click', () => {
       stopPlankTimer({ logResult: false });
+      resetHangStopwatch();
+      resetSaveButton();
       activeSessionType = t.id;
       const dateStr = $('#workoutDateInput')?.value || todayIso();
       draft = buildSessionTemplate(state, activeSessionType, dateStr);
@@ -518,13 +525,37 @@ function buildSxRString() {
   return draft.title;
 }
 
+const DEFAULT_SAVE_BTN_LABEL = 'Save Workout & Update Next Targets';
+
+function resetSaveButton() {
+  clearTimeout(flashSaveButton._tid);
+  const btn = $('#saveWorkoutBtn');
+  if (!btn) return;
+  btn.classList.remove('btn-saved');
+  btn.disabled = false;
+  btn.textContent = DEFAULT_SAVE_BTN_LABEL;
+}
+
+function flashSaveButton(label = '✓ Workout Saved!') {
+  clearTimeout(flashSaveButton._tid);
+  const btn = $('#saveWorkoutBtn');
+  if (!btn) return;
+  btn.classList.add('btn-saved');
+  btn.disabled = true;
+  btn.textContent = label;
+  flashSaveButton._tid = setTimeout(resetSaveButton, 1600);
+}
+
 function saveWorkout() {
   const dateStr = $('#workoutDateInput').value || todayIso();
   const bwRaw = $('#workoutBwInput').value.trim();
   const bw = bwRaw ? Number(bwRaw) : null;
   const runStr = draft.showRun ? $('#workoutRunInput').value.trim() : '';
   const notesStr = $('#workoutNotesInput').value.trim();
-  const hangSec = draft.showMaxHang ? Number($('#hangSecondsInput').value || hangElapsedSec || 0) : 0;
+  const rawHangSec = hangRunning
+    ? getCurrentHangSec()
+    : Number($('#hangSecondsInput').value || hangElapsedSec || 0);
+  const hangSec = draft.showMaxHang && Number.isFinite(rawHangSec) && rawHangSec > 0 ? rawHangSec : 0;
 
   const sessionExercises = {};
   const progressionSummary = [];
@@ -555,8 +586,8 @@ function saveWorkout() {
     }
   }
 
-  if (Object.keys(sessionExercises).length === 0 && !runStr && !bw) {
-    showToast('Tap at least one set or enter bodyweight/run first');
+  if (Object.keys(sessionExercises).length === 0 && !runStr && !bw && !(hangSec > 0)) {
+    showToast('Tap at least one set or enter bodyweight/hang/run first');
     return;
   }
 
@@ -578,20 +609,29 @@ function saveWorkout() {
   };
 
   state.sessions.unshift(newSession);
-  state.sessions.sort((a, b) => b.date.localeCompare(a.date));
+  state.sessions.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   saveState();
   clearSavedDraft();
 
-  // Reset form for next session
+  // Reset form and stop active timers for next session
   stopPlankTimer({ logResult: false });
+  dismissRestTimer();
+  resetHangStopwatch();
   $('#workoutBwInput').value = '';
   $('#workoutNotesInput').value = '';
-  resetHangStopwatch();
   applyRecommendedSession($('#workoutDateInput').value || todayIso());
-  renderHistoryTab();
-  renderDataTab();
-  renderBackupStatus();
+
+  try {
+    renderHistoryTab();
+    renderDataTab();
+    renderBackupStatus();
+  } catch (err) {
+    console.error('Post-save render error:', err);
+  }
+
+  flashSaveButton();
   showToast(`Saved ${dateStr}! (${progressionSummary.length ? progressionSummary.join(' · ') : 'Logged'})`);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 // Max Hang Stopwatch
@@ -602,11 +642,14 @@ function formatClock(sec) {
   return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }
 
-function updateHangDisplay() {
-  const total = hangRunning
+function getCurrentHangSec() {
+  return hangRunning
     ? hangElapsedSec + Math.floor((Date.now() - hangStartMs) / 1000)
     : hangElapsedSec;
-  $('#hangDisplay').textContent = formatClock(total);
+}
+
+function updateHangDisplay() {
+  $('#hangDisplay').textContent = formatClock(getCurrentHangSec());
 }
 
 function resetHangStopwatch() {
@@ -1133,7 +1176,7 @@ function renderChartPills() {
 
 function getMetricSeries(metric) {
   const pts = [];
-  const chronological = [...state.sessions].sort((a, b) => a.date.localeCompare(b.date));
+  const chronological = [...state.sessions].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   for (const s of chronological) {
     if (metric === 'bodyweight') {
       if (typeof s.bodyweight === 'number' && s.bodyweight > 0) {

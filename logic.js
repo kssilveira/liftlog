@@ -150,7 +150,10 @@ export function evaluateBackupStatus(settings = {}, sessionCount = 0, todayStr =
     return { due: false, tone: '', text: '' };
   }
   const sessionsSinceExport = settings?.sessionsSinceExport || 0;
-  const lastExportDate = settings?.lastExportDate || null;
+  const lastExportDate =
+    typeof settings?.lastExportDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(settings.lastExportDate)
+      ? settings.lastExportDate
+      : null;
   if (!lastExportDate) {
     if (sessionCount >= 3) {
       return {
