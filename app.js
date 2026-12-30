@@ -15,6 +15,7 @@ import {
   exportSessionsToCsv
 } from './logic.js';
 
+const APP_VERSION = 'v17';
 const STORAGE_KEY = 'liftlog_state_v1';
 const DRAFT_STORAGE_KEY = 'liftlog_draft_v1';
 
@@ -157,6 +158,8 @@ let restAlarmNotifyInterval = null;
 let restAlarmAutoStopTimeout = null;
 let lastRestNotifUpdateMs = 0;
 let swRegistration = null;
+let swReloading = false;
+let pendingSwReload = false;
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -173,14 +176,38 @@ function showToast(msg) {
   }, 3600);
 }
 
+function hasActiveWorkoutTimer() {
+  return Boolean(restRunning || restAlarming || plankTimer || hangRunning);
+}
+
+function applyPendingSwReload() {
+  if (!pendingSwReload || swReloading || hasActiveWorkoutTimer()) return;
+  swReloading = true;
+  saveDraft();
+  window.location.reload();
+}
+
 function registerServiceWorker() {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js')
-      .then((reg) => {
-        swRegistration = reg;
-      })
-      .catch(() => {});
-  }
+  if (!('serviceWorker' in navigator)) return;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || swReloading) return;
+    if (hasActiveWorkoutTimer()) {
+      pendingSwReload = true;
+      showToast('Update ready — will reload after timer');
+      return;
+    }
+    swReloading = true;
+    saveDraft();
+    window.location.reload();
+  });
+
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      swRegistration = reg;
+    })
+    .catch(() => {});
 }
 
 async function getSwRegistration() {
@@ -781,6 +808,7 @@ function stopPlankTimer({ logResult = false } = {}) {
   } else if ($('#exerciseList')) {
     renderExercises();
   }
+  applyPendingSwReload();
 }
 
 function tickPlankTimer() {
@@ -1044,6 +1072,7 @@ function stopRestAlarm({ dismissBar = false } = {}) {
     clearInterval(restInterval);
   }
   renderRestTimer();
+  if (dismissBar) applyPendingSwReload();
 }
 
 function startRestAlarm() {
@@ -1089,6 +1118,7 @@ function dismissRestTimer() {
   closeRestNotification();
   $('#restTimerBar').classList.add('hidden');
   renderRestTimer();
+  applyPendingSwReload();
 }
 
 function extendRestTimer(extraSec = 30) {
@@ -1582,6 +1612,7 @@ function initEvents() {
       $('#hangSecondsInput').value = String(hangElapsedSec);
       updateHangDisplay();
       saveDraft();
+      applyPendingSwReload();
     } else {
       hangStartMs = Date.now();
       hangRunning = true;
@@ -1668,6 +1699,8 @@ function initEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      if (swRegistration) swRegistration.update().catch(() => {});
+      applyPendingSwReload();
       if (plankTimer) tickPlankTimer();
       if (restRunning) {
         tickRestTimer();
@@ -1788,6 +1821,8 @@ function initEvents() {
   });
 }
 
+const versionEl = $('#appVersion');
+if (versionEl) versionEl.textContent = APP_VERSION;
 registerServiceWorker();
 initEvents();
 renderRestNotifBtn();
