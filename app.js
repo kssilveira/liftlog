@@ -15,9 +15,12 @@ import {
   exportSessionsToCsv
 } from './logic.js';
 
-const APP_VERSION = 'v18';
+const APP_VERSION = 'v19';
 const STORAGE_KEY = 'liftlog_state_v1';
 const DRAFT_STORAGE_KEY = 'liftlog_draft_v1';
+const STATE_UPDATED_KEY = 'liftlog_state_updated_v1';
+const IDB_NAME = 'liftlog_db_v1';
+const IDB_STORE = 'kv';
 
 const SESSION_TYPES = [
   { id: 'thu_a', label: 'A · Squat' },
@@ -36,29 +39,170 @@ const CHART_METRICS = [
   { id: 'bodyweight', label: 'BW' }
 ];
 
+function normalizeState(parsed) {
+  if (!parsed || typeof parsed !== 'object') return cloneDefaultState();
+  return {
+    settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+    lifts: {
+      squat: { ...DEFAULT_STATE.lifts.squat, ...(parsed.lifts?.squat || {}) },
+      bench: { ...DEFAULT_STATE.lifts.bench, ...(parsed.lifts?.bench || {}) },
+      ohp: { ...DEFAULT_STATE.lifts.ohp, ...(parsed.lifts?.ohp || {}) },
+      deadlift: { ...DEFAULT_STATE.lifts.deadlift, ...(parsed.lifts?.deadlift || {}) },
+      pullups: { ...DEFAULT_STATE.lifts.pullups, ...(parsed.lifts?.pullups || {}) }
+    },
+    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : []
+  };
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return cloneDefaultState();
-    const parsed = JSON.parse(raw);
-    return {
-      settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
-      lifts: {
-        squat: { ...DEFAULT_STATE.lifts.squat, ...(parsed.lifts?.squat || {}) },
-        bench: { ...DEFAULT_STATE.lifts.bench, ...(parsed.lifts?.bench || {}) },
-        ohp: { ...DEFAULT_STATE.lifts.ohp, ...(parsed.lifts?.ohp || {}) },
-        deadlift: { ...DEFAULT_STATE.lifts.deadlift, ...(parsed.lifts?.deadlift || {}) },
-        pullups: { ...DEFAULT_STATE.lifts.pullups, ...(parsed.lifts?.pullups || {}) }
-      },
-      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : []
-    };
+    return normalizeState(JSON.parse(raw));
   } catch {
     return cloneDefaultState();
   }
 }
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+function openStateDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined' || !indexedDB) {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function readStateFromIdb() {
+  try {
+    const db = await openStateDb();
+    return await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(STORAGE_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function writeStateToIdb(snapshot, updatedAt) {
+  try {
+    const db = await openStateDb();
+    return await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put({ state: snapshot, updatedAt }, STORAGE_KEY);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+async function saveState() {
+  let json;
+  let snapshot;
+  try {
+    json = JSON.stringify(state);
+    snapshot = JSON.parse(json);
+  } catch (err) {
+    return { ok: false, error: err };
+  }
+
+  const updatedAt = Date.now();
+  let lsSaved = false;
+  let localStorageError = null;
+
+  try {
+    localStorage.setItem(STORAGE_KEY, json);
+    lsSaved = true;
+  } catch (err) {
+    localStorageError = err;
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      localStorage.setItem(STORAGE_KEY, json);
+      lsSaved = true;
+      localStorageError = null;
+    } catch (retryErr) {
+      localStorageError = retryErr;
+    }
+  }
+
+  if (lsSaved) {
+    try {
+      localStorage.setItem(STATE_UPDATED_KEY, String(updatedAt));
+    } catch {
+      // Ignore metadata write failure
+    }
+    writeStateToIdb(snapshot, updatedAt);
+    return { ok: true, backend: 'localStorage' };
+  }
+
+  const idbSaved = await writeStateToIdb(snapshot, updatedAt);
+  if (idbSaved) {
+    return { ok: true, backend: 'indexedDB', localStorageError };
+  }
+  return { ok: false, error: localStorageError || new Error('Storage unavailable') };
+}
+
+async function hydrateStateFromIdb(hadRestoredDraft) {
+  const record = await readStateFromIdb();
+  if (!record || !record.state) return;
+
+  let lsUpdatedAt = 0;
+  try {
+    lsUpdatedAt = Number(localStorage.getItem(STATE_UPDATED_KEY)) || 0;
+  } catch {
+    lsUpdatedAt = 0;
+  }
+
+  const idbUpdatedAt = Number(record.updatedAt) || 0;
+  if (idbUpdatedAt <= lsUpdatedAt) return;
+
+  state = normalizeState(record.state);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STATE_UPDATED_KEY, String(idbUpdatedAt));
+  } catch {
+    // localStorage may still be full; IndexedDB remains source of truth
+  }
+
+  try {
+    if (hadRestoredDraft) {
+      renderWorkoutTab();
+    } else {
+      applyRecommendedSession($('#workoutDateInput')?.value || todayIso());
+    }
+    renderHistoryTab();
+    renderDataTab();
+    renderBackupStatus();
+  } catch (err) {
+    console.error('Post-hydration render error:', err);
+  }
 }
 
 function saveDraft() {
@@ -79,7 +223,11 @@ function saveDraft() {
 }
 
 function clearSavedDraft() {
-  localStorage.removeItem(DRAFT_STORAGE_KEY);
+  try {
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 function restoreSavedDraft() {
@@ -573,92 +721,111 @@ function flashSaveButton(label = '✓ Workout Saved!') {
   flashSaveButton._tid = setTimeout(resetSaveButton, 1600);
 }
 
-function saveWorkout() {
-  const dateStr = $('#workoutDateInput').value || todayIso();
-  const bwRaw = $('#workoutBwInput').value.trim();
-  const bw = bwRaw ? Number(bwRaw) : null;
-  const runStr = draft.showRun ? $('#workoutRunInput').value.trim() : '';
-  const notesStr = $('#workoutNotesInput').value.trim();
-  const rawHangSec = hangRunning
-    ? getCurrentHangSec()
-    : Number($('#hangSecondsInput').value || hangElapsedSec || 0);
-  const hangSec = draft.showMaxHang && Number.isFinite(rawHangSec) && rawHangSec > 0 ? rawHangSec : 0;
+let isSavingWorkout = false;
 
-  const sessionExercises = {};
-  const progressionSummary = [];
+async function saveWorkout() {
+  if (isSavingWorkout) return;
+  isSavingWorkout = true;
+  try {
+    const dateStr = $('#workoutDateInput').value || todayIso();
+    const bwRaw = $('#workoutBwInput').value.trim();
+    const bw = bwRaw ? Number(bwRaw) : null;
+    const runStr = draft.showRun ? $('#workoutRunInput').value.trim() : '';
+    const notesStr = $('#workoutNotesInput').value.trim();
+    const rawHangSec = hangRunning
+      ? getCurrentHangSec()
+      : Number($('#hangSecondsInput').value || hangElapsedSec || 0);
+    const hangSec = draft.showMaxHang && Number.isFinite(rawHangSec) && rawHangSec > 0 ? rawHangSec : 0;
 
-  for (const ex of draft.exercises) {
-    const logged = ex.loggedReps.filter((r) => r !== null);
-    if (logged.length === 0) continue;
+    const sessionExercises = {};
+    const progressionSummary = [];
 
-    sessionExercises[ex.key] = {
-      weight: ex.weight,
-      reps: [...ex.loggedReps]
+    for (const ex of draft.exercises) {
+      const logged = ex.loggedReps.filter((r) => r !== null);
+      if (logged.length === 0) continue;
+
+      sessionExercises[ex.key] = {
+        weight: ex.weight,
+        reps: [...ex.loggedReps]
+      };
+
+      if ((ex.kind === 'barbell' || ex.tracksProgression) && state.lifts[ex.key]) {
+        const res = evaluateLiftProgression(
+          state.lifts[ex.key],
+          ex.weight,
+          ex.loggedReps,
+          {
+            isDeload: Boolean(draft.isDeload || ex.isDeload),
+            isMaintenance: Boolean(draft.isMaintenance && !ex.isDeload)
+          }
+        );
+        state.lifts[ex.key] = res.nextLift;
+        progressionSummary.push(`${ex.label}: ${res.status}`);
+      } else if (ex.key === 'pullups' && state.lifts.pullups) {
+        state.lifts.pullups.weight = ex.weight;
+      }
+    }
+
+    if (Object.keys(sessionExercises).length === 0 && !runStr && !bw && !(hangSec > 0)) {
+      showToast('Tap at least one set or enter bodyweight/hang/run first');
+      return;
+    }
+
+    if (draft.type === 'thu_a') state.settings.nextLower = 'B';
+    else if (draft.type === 'thu_b') state.settings.nextLower = 'A';
+
+    state.settings.sessionsSinceExport = (state.settings.sessionsSinceExport || 0) + 1;
+
+    const newSession = {
+      id: `${dateStr}-${Date.now()}`,
+      date: dateStr,
+      sxr: buildSxRString(),
+      type: draft.type,
+      bodyweight: bw && bw > 0 ? bw : null,
+      exercises: sessionExercises,
+      run: runStr,
+      maxHangSec: hangSec > 0 ? hangSec : null,
+      notes: notesStr
     };
 
-    if ((ex.kind === 'barbell' || ex.tracksProgression) && state.lifts[ex.key]) {
-      const res = evaluateLiftProgression(
-        state.lifts[ex.key],
-        ex.weight,
-        ex.loggedReps,
-        {
-          isDeload: Boolean(draft.isDeload || ex.isDeload),
-          isMaintenance: Boolean(draft.isMaintenance && !ex.isDeload)
-        }
-      );
-      state.lifts[ex.key] = res.nextLift;
-      progressionSummary.push(`${ex.label}: ${res.status}`);
-    } else if (ex.key === 'pullups' && state.lifts.pullups) {
-      state.lifts.pullups.weight = ex.weight;
+    state.sessions.unshift(newSession);
+    state.sessions.sort((a, b) => String(b?.date ?? '').localeCompare(String(a?.date ?? '')));
+    const persist = await saveState();
+    if (!persist.ok) {
+      const errName = persist.error?.name || 'StorageError';
+      const errMsg = persist.error?.message || 'Could not persist workout';
+      console.error('saveState failed:', persist.error);
+      showToast(`Save failed (${errName}): ${errMsg}`);
+      return;
     }
-  }
+    clearSavedDraft();
 
-  if (Object.keys(sessionExercises).length === 0 && !runStr && !bw && !(hangSec > 0)) {
-    showToast('Tap at least one set or enter bodyweight/hang/run first');
-    return;
-  }
+    // Reset form and stop active timers for next session
+    stopPlankTimer({ logResult: false });
+    dismissRestTimer();
+    resetHangStopwatch();
+    $('#workoutBwInput').value = '';
+    $('#workoutNotesInput').value = '';
+    applyRecommendedSession($('#workoutDateInput').value || todayIso());
 
-  if (draft.type === 'thu_a') state.settings.nextLower = 'B';
-  else if (draft.type === 'thu_b') state.settings.nextLower = 'A';
+    try {
+      renderHistoryTab();
+      renderDataTab();
+      renderBackupStatus();
+    } catch (err) {
+      console.error('Post-save render error:', err);
+    }
 
-  state.settings.sessionsSinceExport = (state.settings.sessionsSinceExport || 0) + 1;
-
-  const newSession = {
-    id: `${dateStr}-${Date.now()}`,
-    date: dateStr,
-    sxr: buildSxRString(),
-    type: draft.type,
-    bodyweight: bw && bw > 0 ? bw : null,
-    exercises: sessionExercises,
-    run: runStr,
-    maxHangSec: hangSec > 0 ? hangSec : null,
-    notes: notesStr
-  };
-
-  state.sessions.unshift(newSession);
-  state.sessions.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  saveState();
-  clearSavedDraft();
-
-  // Reset form and stop active timers for next session
-  stopPlankTimer({ logResult: false });
-  dismissRestTimer();
-  resetHangStopwatch();
-  $('#workoutBwInput').value = '';
-  $('#workoutNotesInput').value = '';
-  applyRecommendedSession($('#workoutDateInput').value || todayIso());
-
-  try {
-    renderHistoryTab();
-    renderDataTab();
-    renderBackupStatus();
+    flashSaveButton();
+    const fallbackNote = persist.backend === 'indexedDB' ? ' · saved to offline DB (localStorage full)' : '';
+    showToast(`Saved ${dateStr}! (${progressionSummary.length ? progressionSummary.join(' · ') : 'Logged'})${fallbackNote}`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
-    console.error('Post-save render error:', err);
+    console.error('saveWorkout failed:', err);
+    showToast(`Save failed: ${err?.name || 'Error'}: ${err?.message || err}`);
+  } finally {
+    isSavingWorkout = false;
   }
-
-  flashSaveButton();
-  showToast(`Saved ${dateStr}! (${progressionSummary.length ? progressionSummary.join(' · ') : 'Logged'})`);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 // Max Hang Stopwatch
@@ -1206,7 +1373,7 @@ function renderChartPills() {
 
 function getMetricSeries(metric) {
   const pts = [];
-  const chronological = [...state.sessions].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const chronological = [...state.sessions].sort((a, b) => String(a?.date ?? '').localeCompare(String(b?.date ?? '')));
   for (const s of chronological) {
     if (metric === 'bodyweight') {
       if (typeof s.bodyweight === 'number' && s.bodyweight > 0) {
@@ -1826,10 +1993,12 @@ if (versionEl) versionEl.textContent = APP_VERSION;
 registerServiceWorker();
 initEvents();
 renderRestNotifBtn();
-if (restoreSavedDraft()) {
+const hadRestoredDraft = restoreSavedDraft();
+if (hadRestoredDraft) {
   renderWorkoutTab();
   showToast('Resumed in-progress workout');
 } else {
   applyRecommendedSession();
 }
 renderBackupStatus();
+hydrateStateFromIdb(hadRestoredDraft);
