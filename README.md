@@ -34,3 +34,13 @@ This repository contains **only app code**. All workout logs and personal bodywe
 ```
 
 Then open `http://localhost:8080` (or the port you passed).
+
+## Versioning & PWA Updates
+
+The current app version is shown in the footer (`#appVersion`). When shipping a release, bump the version in all three places together:
+
+- `CACHE_NAME` in `sw.js` (e.g. `liftlog-v17` → `liftlog-v18`)
+- `APP_VERSION` in `app.js` (e.g. `v17` → `v18`)
+- `<span id="appVersion">` in `index.html`
+
+Installed PWAs pick up updates automatically: `sw.js` uses `skipWaiting()` and `clients.claim()`, while `app.js` registers it with `updateViaCache: 'none'`, calls `update()` when returning to the foreground, saves any in-progress workout draft, and reloads on `controllerchange`. If a rest, plank, or max hang timer is actively running, the reload is deferred until that timer finishes or stops.
